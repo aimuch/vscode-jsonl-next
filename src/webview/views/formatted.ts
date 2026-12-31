@@ -7,7 +7,7 @@ import { childKey, decodeKey, esc, highlightRaw, isObj, parseJson, type JObj, ty
 import { icon } from '../icons';
 import { emptyState } from '../ui';
 import { isTextQuery, K_ERROR, K_VALUE, stepIn, type Query } from '../model';
-import { buildLines, countLines, isFolded, lineHtml, lineText, type PLine } from './lines';
+import { countLines, isFolded, lineHtml, lineText, RecordLines } from './lines';
 import { syncRows } from './rows';
 import { planSummary, summaryHtml, type SummaryPlan } from '../summary';
 import { detectTimeColumn } from '../timeline';
@@ -51,7 +51,7 @@ export class FormattedView implements View {
   private readonly heights = new Map<number, number>();
   /** Compact height cache for Expand all (0 = unknown). */
   private allHeights: Int32Array | null = null;
-  private readonly lineCache = new Map<number, PLine[]>();
+  private readonly lineCache = new Map<number, RecordLines>();
   private modelRef: unknown;
   private modelRev = -1;
   private rendered = 0;
@@ -252,7 +252,7 @@ export class FormattedView implements View {
     this.matchesSeen = app.matchesVersion;
     this.focusPath = key;
     this.layout();
-    const j = this.linesOf(0).findIndex((l) => l.path === key && l.kind !== 'close');
+    const j = this.linesOf(0)?.find(key) ?? -1;
     if (j >= 0) {
       const top = this.topOf(j);
       const vt = this.virtTop();
@@ -330,6 +330,8 @@ export class FormattedView implements View {
     const p = scan || this.app.expandAll ? m.scanParsed(r) : m.get(r);
     if (p.kind === 'blank') return 1;
     if (p.kind === 'error') return 2;
+    // One JSON document: its lines are shown next.
+    if (!m.isJsonl) return this.linesOf(r)?.length ?? 1;
     return countLines(p.value, this.app.foldsOf(r), this.app.foldDepthOf(), this.app.unpackedOf(r), this.app.multilineOf(r));
   }
 
@@ -508,7 +510,7 @@ export class FormattedView implements View {
       // O(1) length estimate: no line is decoded or regex-scanned off screen; on-screen rows are measured.
       return Math.max(1, Math.ceil(Math.min(m.lineSize(r), WRAP_PREVIEW_CHARS) / Math.max(10, this.columns()))) * rh;
     }
-    const l = this.lineCache.get(r)?.[j];
+    const l = this.lineCache.get(r)?.at(j, true);
     if (!l) return rh;
     const indent = l.d * this.app.config.indent;
     return this.wrapLines(lineText(l), indent) * rh;
@@ -577,11 +579,12 @@ export class FormattedView implements View {
     return changed;
   }
 
-  private linesOf(r: number): PLine[] {
+  private linesOf(r: number): RecordLines | undefined {
     let lines = this.lineCache.get(r);
     if (!lines) {
       const v = this.app.model.value(r);
-      lines = v === undefined ? [] : buildLines(v, this.app.foldsOf(r), this.app.foldDepthOf(), this.app.unpackedOf(r), this.app.multilineOf(r));
+      if (v === undefined) return undefined;
+      lines = new RecordLines(v, this.app.foldsOf(r), this.app.foldDepthOf(), this.app.unpackedOf(r), this.app.multilineOf(r));
       if (this.lineCache.size >= LINE_CACHE) this.lineCache.delete(this.lineCache.keys().next().value as number);
       this.lineCache.set(r, lines);
     }
@@ -744,7 +747,7 @@ export class FormattedView implements View {
       if (brief !== undefined) cls.push('brief');
       code = brief ?? this.rawHtml(r, preview);
     } else {
-      const l = this.linesOf(r)[j];
+      const l = this.linesOf(r)?.at(j);
       if (l) {
         path = l.path;
         level = l.d + 1;

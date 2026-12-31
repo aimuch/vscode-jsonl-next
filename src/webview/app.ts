@@ -68,6 +68,8 @@ import {
   tryParse,
   type Query,
 } from './model';
+import { JsonDoc } from './jsonDoc';
+import { K_VALUE } from './scan';
 import { sampleIds } from './fields';
 import { FieldsPanel } from './fieldsPanel';
 import { icon } from './icons';
@@ -265,6 +267,7 @@ interface Tool {
 const SYNC_SEARCH_BYTES = 16 * 1024 * 1024;
 /** Time for the first scan before the first paint. Small files are complete after it. */
 const FIRST_SCAN_MS = 40;
+const INVALID_PAUSE_MS = 150;
 /**
  * One JSON value from this many bytes on is parsed from the bytes (parseJsonBytes): a
  * JavaScript string holds at most about 2^29 characters. The tests set a smaller value.
@@ -294,6 +297,9 @@ export class App {
   model!: DocModel;
   /** Underlying document model while Transform (`jq` projection) mode is active. */
   private baseModel: DocModel | undefined;
+  /** One large JSON document that is edited in the text editor. */
+  private jsonDoc: JsonDoc | undefined;
+  private wholeTimer: ReturnType<typeof setTimeout> | undefined;
   private transformMode = false;
   doc!: DocInfo;
   config!: ViewerConfig;
@@ -807,6 +813,7 @@ export class App {
           this.baseModel = undefined;
         }
         this.chars = m.text.length;
+        this.dropJsonDoc();
         this.swap(new DocModel(m.text, this.doc.isJsonl, m.bytes, false, this.model.detectedJsonl), m.version);
         this.askForMore();
         break;
@@ -815,7 +822,8 @@ export class App {
           this.model = this.baseModel;
           this.baseModel = undefined;
         }
-        this.applyEdit(m.base, m.version, m.changes, m.eol, m.lineCount, m.chars);
+        if (this.model && !this.model.isJsonl) this.applySplices(m.base, m.version, m.changes, m.eol, m.chars);
+        else this.applyEdit(m.base, m.version, m.changes, m.eol, m.lineCount, m.chars);
         this.askForMore();
         break;
       case 'selection':
@@ -876,6 +884,7 @@ export class App {
     this.parsingJson = false;
     this.bootError = false;
     this.baseModel = undefined;
+    this.dropJsonDoc();
     this.transformMode = false;
     this.dropTimeline();
     this.overlays.reset();
@@ -1118,6 +1127,48 @@ export class App {
     const next = new DocModel(lines, true, old.bytes + grown.bytes, endsWithEol);
     next.detectedJsonl = old.detectedJsonl;
     this.swap(next, version);
+  }
+
+  /** Changes of one large JSON document: only the members they touch are parsed. */
+  private applySplices(base: number, version: number, changes: TextChange[], eol: number, chars: number): void {
+    const old = this.model;
+    let doc = this.jsonDoc;
+    if (!doc && this.views && base === this.version && old.lineSize(0) === this.chars) {
+      const strict = old.kind(0) === K_VALUE && !old.jsonc;
+      doc = new JsonDoc(old.line(0), strict ? old.value(0) : undefined, old.bytes, base);
+    }
+    const nl = eol === 2 ? '\r\n' : '\n';
+    if (!doc || doc.version !== base || !changes.every((c) => doc.splice({ at: c.at, len: c.len, text: c.text.replace(/\r\n|\r|\n/g, nl) })) || doc.length !== chars) {
+      this.dropJsonDoc();
+      this.post({ type: 'resync' });
+      return;
+    }
+    clearTimeout(this.wholeTimer);
+    this.jsonDoc = doc;
+    this.chars = chars;
+    doc.version = version;
+    const value = doc.resolve();
+    if (value !== undefined) this.swap(DocModel.fromDoc(value, doc), version);
+    else if (doc.indexed) {
+      // Text that is not valid while it is typed. The next key often makes it valid again: the
+      // whole text is parsed, for the error it has, only when the typing stops.
+      this.wholeTimer = setTimeout(() => this.parseWholeDoc(), INVALID_PAUSE_MS);
+    } else this.parseWholeDoc();
+    this.askForMore();
+  }
+
+  private parseWholeDoc(): void {
+    const doc = this.jsonDoc;
+    if (!doc) return;
+    const next = new DocModel(doc.text(), false, doc.bytes, false, this.model.detectedJsonl);
+    if (next.isJsonl) this.jsonDoc = undefined;
+    else if (next.kind(0) === K_VALUE && !next.jsonc) doc.accept(next.value(0));
+    this.swap(next, doc.version);
+  }
+
+  private dropJsonDoc(): void {
+    clearTimeout(this.wholeTimer);
+    this.jsonDoc = undefined;
   }
 
   /** Tells the host that a change is on screen: it sends the next ones, together, only then. */

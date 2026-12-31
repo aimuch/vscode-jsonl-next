@@ -67,6 +67,9 @@ export interface TextChange {
   el: number;
   ec: number;
   text: string;
+  /** The same range as an offset and a length. */
+  at: number;
+  len: number;
 }
 
 export interface DocInfo {
@@ -136,7 +139,7 @@ export type HostMessage =
   | { type: 'init'; doc: DocInfo; text: string; version: number; config: ViewerConfig; bytes?: number }
   | { type: 'update'; text: string; version: number; bytes?: number }
   /**
-   * The changes since the text the webview has (version `base`), for JSON Lines documents.
+   * The changes since the text the webview has (version `base`), for JSON Lines and large JSON documents.
    * They apply in order. `lineCount` and `chars` describe the document after them: when the
    * webview gets something else, it asks for the whole text ("resync").
    */

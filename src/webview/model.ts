@@ -20,6 +20,7 @@ import {
   type JObj,
   type JVal,
 } from './json';
+import { utf8Length, type JsonDoc } from './jsonDoc';
 import { K_BLANK, K_ERROR, K_UNKNOWN, K_VALUE, LineBlock, lineStarts, NameList, scanLine, type ChunkScan } from './scan';
 
 export { K_BLANK, K_ERROR, K_UNKNOWN, K_VALUE };
@@ -368,7 +369,7 @@ export class ByteStore implements LineStore {
 /** The document as records. JSONL: one record per line. JSON: one record. */
 export class DocModel {
   isJsonl: boolean;
-  readonly store: LineStore;
+  store: LineStore;
   /** Size of the document in bytes. For a byte store that is still loading: the bytes so far. */
   private readonly knownBytes: number;
   /** The .json file needed the JSONC parser (comments or trailing commas). */
@@ -511,6 +512,15 @@ export class DocModel {
     const p: Parsed = { kind: 'value', value };
     m.note(0, p);
     m.cache.set(0, p);
+    return m;
+  }
+
+  /** A JSON document that was edited: its value is there already, and its text is made when it is needed. */
+  static fromDoc(value: JVal, doc: JsonDoc): DocModel {
+    const m = DocModel.fromValue(value, doc.bytes);
+    m.store = { count: 1, text: () => doc.text(), head: (_i, max) => doc.slice(0, max), size: () => doc.length, blank: () => false };
+    m.scanned = 1;
+    m.colsFinal = true;
     return m;
   }
 
@@ -1020,22 +1030,13 @@ function trySplitConcatenated(text: string, minValues: number): { lines: string[
   return { lines, startLines };
 }
 
-function utf8Length(s: string): number {
-  let n = s.length;
-  for (let i = 0; i < s.length; i++) {
-    const c = s.charCodeAt(i);
-    if (c > 0x7f) n += c > 0x7ff && (c < 0xd800 || c > 0xdfff) ? 2 : 1;
-  }
-  return n;
-}
-
 /**
  * Applies text changes to the lines of a document (the lines as the text editor counts them).
  * `lines` is changed in place. Returns how much the document grew, in characters and in
  * UTF-8 bytes (`eol` is the length of a line end), or undefined when a change does not fit
  * the lines: then the two sides are out of step and the whole text is needed.
  */
-export function patchLines(lines: string[], changes: TextChange[], eol: number): { chars: number; bytes: number } | undefined {
+export function patchLines(lines: string[], changes: Omit<TextChange, 'at' | 'len'>[], eol: number): { chars: number; bytes: number } | undefined {
   let chars = 0;
   let bytes = 0;
   for (const c of changes) {

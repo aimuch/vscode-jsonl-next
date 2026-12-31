@@ -2438,6 +2438,50 @@ await scenario('W63', 'Narrow view: lines as a summary, one toolbar row, every b
   check.eq('other records show their fields', (await line(2).innerText()).replace(/\s+/g, ' '), 'x 2 y 4 tags [1]');
 });
 
+await scenario('W64', 'A large JSON document: a change is patched in, invalid text shows its error after a pause', [], async ({ page, check }) => {
+  const data = { info: 'x', rows: Array.from({ length: 6000 }, (_, i) => ({ id: i, name: `row ${i}`, tags: ['a', 'b'], deep: { on: true } })) };
+  let text = JSON.stringify(data, null, 2);
+  await open(page, 'big.json', { text, isJsonl: false });
+  await complete(page);
+  let version = 1;
+  const edit = async (...changes) => {
+    for (const c of changes) text = text.slice(0, c.at) + c.text + text.slice(c.at + c.len);
+    await send(page, { type: 'edit', base: version, version: ++version, lineCount: 1, chars: text.length, eol: 1, changes: changes.map((c) => ({ sl: 0, sc: 0, el: 0, ec: 0, ...c })) });
+  };
+  const shown = () => page.$$eval('.formatted .row .code-text', (els) => els.slice(0, 12).map((e) => e.textContent.trim()));
+  // The whole text parsed again gives the same screen.
+  const same = async (label) => {
+    await report(page, (x) => x.version === version);
+    const got = await shown();
+    await send(page, { type: 'update', text, version: ++version });
+    await report(page, (x) => x.version === version);
+    check.eq(label, got, await shown());
+  };
+  await edit({ at: text.indexOf('"x"') + 1, len: 1, text: 'edited 中' });
+  await same('a member of the root');
+  check.ok('the new text is on screen', (await shown()).some((l) => l.includes('edited 中')));
+  await edit({ at: text.indexOf('"row 1"') + 5, len: 0, text: 'new ' }, { at: text.indexOf('    {'), len: 0, text: '{"id":-1},' });
+  await same('two changes: a value, and a new item before it');
+  // Typing: invalid for a moment. The view keeps the last valid value and does not parse everything for each key.
+  const at = text.indexOf('"info"');
+  const before = await shown();
+  await edit({ at, len: 0, text: '"' });
+  check.eq('no error while typing', await shown(), before);
+  for (const ch of ['k"', ':', '1', ','].entries()) await edit({ at: at + [1, 3, 4, 5][ch[0]], len: 0, text: ch[1] });
+  await same('valid again');
+  check.ok('the typed member is there', (await shown()).some((l) => l.startsWith('"k": 1')));
+  await edit({ at: text.indexOf('"k"'), len: 1, text: '' });
+  await page.locator('.formatted .row.error, .formatted .row.err').first().waitFor();
+  check.ok('after a pause the error shows', true);
+  await edit({ at: text.indexOf('k"'), len: 0, text: '"' });
+  await same('and it goes away with the next change');
+  check.eq('the whole text was never asked for', (await posted(page, 'resync')).length, 0);
+  await edit({ at: 0, len: 0, text: ' ' });
+  await send(page, { type: 'edit', base: version, version: version + 1, lineCount: 1, chars: 5, eol: 1, changes: [{ sl: 0, sc: 0, el: 0, ec: 0, at: 0, len: 0, text: ' ' }] });
+  await page.waitForFunction(() => window.harness.posted('resync').length === 1);
+  check.ok('a size that does not fit asks for the text', true);
+});
+
 await scenario('W61', 'Commit heatmap: large, old and empty histories, errors, Chinese, light, narrow', [], async ({ page, check, shot }) => {
   // 100,000 commits, the most the host sends.
   const big = history(100_000, 0.5);

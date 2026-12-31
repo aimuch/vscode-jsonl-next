@@ -705,11 +705,11 @@ export class GridView implements View {
         }
       } else if (root !== undefined && isArr(root)) {
         for (let i = 0; i < root.length; i++) {
-          if (hits ? hits.has(i) : matchStr(compactJson(root[i]))) ids.push(i);
+          if (hits ? hits.has(i) : !q || matchStr(compactJson(root[i]))) ids.push(i);
         }
       } else if (root !== undefined && isObj(root)) {
         for (let i = 0; i < this.objKeys.length; i++) {
-          if (hits ? hits.has(this.objKeys[i]) : matchStr(this.objKeys[i] + ' ' + compactJson(root[this.objKeys[i]]))) ids.push(i);
+          if (hits ? hits.has(this.objKeys[i]) : !q || matchStr(this.objKeys[i] + ' ' + compactJson(root[this.objKeys[i]]))) ids.push(i);
         }
       } else if (root !== undefined) ids.push(0);
       this.baseIds = ids;

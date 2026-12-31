@@ -630,6 +630,38 @@ describe('JSONL Next · extension host', () => {
     await vscode.commands.executeCommand('undo');
   });
 
+  it('H29b edits of a large JSON document reach the view as changes', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jsonl-next-'));
+    try {
+      const file = vscode.Uri.file(path.join(dir, 'big.json'));
+      const rows = Array.from({ length: 9000 }, (_, i) => ({ id: i, name: `row ${i} 名` }));
+      fs.writeFileSync(file.fsPath, JSON.stringify({ rows }, null, 2).replace(/\n/g, '\r\n'));
+      const editor = await vscode.window.showTextDocument(file);
+      await vscode.commands.executeCommand('jsonlNext.openPreviewToSide', file);
+      const s = await waitFor(() => (api.preview()?.document?.uri.toString() === file.toString() ? api.preview() : undefined), 'preview session');
+      const doc = editor.document;
+      await s.waitForReport((x) => x.version === doc.version && parsed(x));
+      s.sentKinds.length = 0;
+      const step = async (f: (b: vscode.TextEditorEdit) => void, valid: number) => {
+        await editor.edit(f);
+        await s.waitForReport((x) => x.version === doc.version && parsed(x) && x.stats.valid === valid);
+      };
+      await step((b) => b.insert(new vscode.Position(3, 6), '"new": [1, 2],\n      '), 1);
+      await step((b) => {
+        b.insert(new vscode.Position(2, 5), '"a": 1,');
+        b.delete(new vscode.Range(10, 0, 11, 0));
+      }, 0);
+      // The removed line comes back (its line end too).
+      await step((b) => b.insert(new vscode.Position(10, 0), '    },\n'), 1);
+      assert.ok(s.sentKinds.length === 3 && s.sentKinds.every((k) => k === 'edit'), s.sentKinds.join(','));
+      assert.strictEqual(s.received.filter((m) => m.type === 'resync').length, 0, 'the view never asked for the whole text');
+      await vscode.commands.executeCommand('workbench.action.files.revert');
+      await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('H30 compressed files (.jsonl.gz, .json.gz) open read-only; UTF-16 and other encodings are read as text', async function () {
     this.timeout(60000);
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jsonl-next-'));

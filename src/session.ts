@@ -121,6 +121,8 @@ const MAX_SYNC_LINES = 2000;
 /** More changes or more new text than this between two updates: the whole text is sent instead. */
 const MAX_EDITS = 500;
 const MAX_EDIT_CHARS = 64 * 1024;
+/** One JSON value with less text is sent as a whole on every change: that takes a millisecond. */
+const PATCH_CHARS = 256 * 1024;
 /** Changes wait this long for the view to finish the ones before. */
 const MAX_UPDATE_WAIT_MS = 1000;
 /** Pieces of a large file that are on their way to the view at a time. */
@@ -689,8 +691,10 @@ export class ViewerSession implements vscode.Disposable {
   /** The webview now has the text of `doc` at its version: changes are collected from here. */
   private synced(doc: vscode.TextDocument): void {
     this.syncedVersion = doc.version;
-    // Only 1-line-per-record JSON Lines documents are patched: multi-line concatenated streams & single JSON parse whole.
-    this.edits = (isJsonlDocument(doc) || this.jsonl) && !this.concatenated ? [] : undefined;
+    // JSON Lines are patched line by line, and one large JSON value by its members. A small one, and
+    // values over several lines each, are sent whole.
+    const lines = isJsonlDocument(doc) || this.jsonl;
+    this.edits = !this.concatenated && (lines || this.lastSize >= PATCH_CHARS) ? [] : undefined;
     this.editChars = 0;
   }
 
@@ -699,7 +703,7 @@ export class ViewerSession implements vscode.Disposable {
     // The ranges of one event are in the text before the event: from the end to the start, each
     // one can be applied without moving the others.
     for (const c of [...changes].sort((a, b) => b.rangeOffset - a.rangeOffset)) {
-      this.edits.push({ sl: c.range.start.line, sc: c.range.start.character, el: c.range.end.line, ec: c.range.end.character, text: c.text });
+      this.edits.push({ sl: c.range.start.line, sc: c.range.start.character, el: c.range.end.line, ec: c.range.end.character, text: c.text, at: c.rangeOffset, len: c.rangeLength });
       this.editChars += c.text.length;
     }
     if (this.edits.length > MAX_EDITS || this.editChars > MAX_EDIT_CHARS) this.edits = undefined;

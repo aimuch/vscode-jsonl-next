@@ -2,7 +2,7 @@
 // Iterative on purpose: deep nesting must not overflow the call stack.
 import { t } from '../../shared/i18n';
 import { tryUnpackJsonString } from '../inspect';
-import { childKey, entriesOf, esc, isContainer, primClass, primText, sizeOf, type JVal } from '../json';
+import { childKey, decodeKey, entriesOf, esc, isContainer, primClass, primText, sizeOf, type JObj, type JVal } from '../json';
 
 export interface PLine {
   d: number;
@@ -41,6 +41,7 @@ export function buildLines(
   foldDepth = Infinity,
   unpacked?: ReadonlySet<string>,
   multiline?: ReadonlySet<string>,
+  from: { key?: string | number; d: number; path: string; comma: boolean } = { d: 0, path: '', comma: false },
 ): PLine[] {
   const out: PLine[] = [];
   const stack: Frame[] = [];
@@ -82,7 +83,7 @@ export function buildLines(
       stack.push({ kind: 'container', ents: entriesOf(v), i: 0, d, arr, path, comma });
     }
   };
-  emit(root, undefined, 0, '', false);
+  emit(root, from.key, from.d, from.path, from.comma);
   while (stack.length) {
     const f = stack[stack.length - 1];
     if (f.kind === 'multiline') {
@@ -111,6 +112,7 @@ export function countLines(
   foldDepth = Infinity,
   unpacked?: ReadonlySet<string>,
   multiline?: ReadonlySet<string>,
+  from = { path: '', d: 0 },
 ): number {
   let n = 0;
   const hasExtras = (unpacked && unpacked.size > 0) || (multiline && multiline.size > 0);
@@ -131,7 +133,7 @@ export function countLines(
     }
     return n;
   }
-  const stack: [JVal, string, number][] = [[root, '', 0]];
+  const stack: [JVal, string, number][] = [[root, from.path, from.d]];
   while (stack.length) {
     const [v, p, d] = stack.pop() as [JVal, string, number];
     if (typeof v === 'string' && unpacked?.has(p)) {
@@ -159,6 +161,119 @@ export function countLines(
     }
   }
   return n;
+}
+
+/** countLines for a value at depth `d` in which nothing was folded, opened or unpacked by hand: no paths are needed. */
+function countPlain(root: JVal, d: number, foldDepth: number): number {
+  if (d >= foldDepth || !isContainer(root)) return 1;
+  let n = 0;
+  const values: JVal[] = [root];
+  const depths = [d];
+  while (values.length) {
+    const v = values.pop() as JVal;
+    const at = depths.pop() as number;
+    if (at >= foldDepth || !isContainer(v)) {
+      n++;
+      continue;
+    }
+    const items = Array.isArray(v) ? v : Object.values(v);
+    n += items.length ? 2 : 1;
+    for (const x of items) {
+      if (at + 1 >= foldDepth || !isContainer(x)) n++;
+      else {
+        values.push(x);
+        depths.push(at + 1);
+      }
+    }
+  }
+  return n;
+}
+
+/** A root with more members than this gets the lines of a member when they are shown. */
+const WIDE = 500;
+const KEPT_MEMBERS = 400;
+
+/** The lines of a record. Those of a root with many members are built member by member. */
+export class RecordLines {
+  readonly length: number;
+  private readonly all: PLine[] | undefined;
+  private readonly keys: string[] | undefined;
+  /** Wide root: the line where each member starts, and after them the closing bracket. */
+  private readonly starts: Float64Array | undefined;
+  private readonly built = new Map<number, PLine[]>();
+
+  constructor(
+    private readonly root: JVal,
+    private readonly folds: ReadonlySet<string>,
+    private readonly foldDepth = Infinity,
+    private readonly unpacked?: ReadonlySet<string>,
+    private readonly multiline?: ReadonlySet<string>,
+  ) {
+    if (!isContainer(root) || isFolded(folds, '', 0, foldDepth) || sizeOf(root) <= WIDE) {
+      this.all = buildLines(root, folds, foldDepth, unpacked, multiline);
+      this.length = this.all.length;
+      return;
+    }
+    this.keys = Array.isArray(root) ? undefined : Object.keys(root);
+    const n = sizeOf(root);
+    // The members the user folded, opened or unpacked something in.
+    const touched = new Set<string | number>();
+    for (const set of [folds, unpacked, multiline]) for (const key of set ?? []) if (key) touched.add(decodeKey(key)[0]);
+    const starts = new Float64Array(n + 1);
+    let at = 1;
+    for (let i = 0; i < n; i++) {
+      starts[i] = at;
+      const k = this.keys ? this.keys[i] : i;
+      const v = (root as JObj)[k];
+      at += touched.size && touched.has(k) ? countLines(v, folds, foldDepth, unpacked, multiline, { path: childKey('', k), d: 1 }) : countPlain(v, 1, foldDepth);
+    }
+    starts[n] = at;
+    this.starts = starts;
+    this.length = at + 1;
+  }
+
+  private member(i: number): PLine[] {
+    let lines = this.built.get(i);
+    if (!lines) {
+      const k = this.keys ? this.keys[i] : i;
+      const comma = i < (this.starts as Float64Array).length - 2;
+      lines = buildLines((this.root as JObj)[k], this.folds, this.foldDepth, this.unpacked, this.multiline, { key: k, d: 1, path: childKey('', k), comma });
+      if (this.built.size >= KEPT_MEMBERS) this.built.delete(this.built.keys().next().value as number);
+      this.built.set(i, lines);
+    }
+    return lines;
+  }
+
+  /** `made`: only when the line is there already. */
+  at(j: number, made = false): PLine | undefined {
+    if (this.all) return this.all[j];
+    const starts = this.starts as Float64Array;
+    const n = starts.length - 1;
+    if (j < 0 || j >= this.length) return undefined;
+    const br = this.keys ? '{}' : '[]';
+    if (j === 0) return { d: 0, kind: 'open', br: br[0], count: n, comma: false, path: '' };
+    if (j === this.length - 1) return { d: 0, kind: 'close', br: br[1], comma: false, path: '' };
+    let lo = 0;
+    let hi = n - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (starts[mid] <= j) lo = mid;
+      else hi = mid - 1;
+    }
+    return (made ? this.built.get(lo) : this.member(lo))?.[j - starts[lo]];
+  }
+
+  /** The line where the value at `path` starts, or -1. */
+  find(path: string): number {
+    const has = (l: PLine) => l.path === path && l.kind !== 'close';
+    if (this.all) return this.all.findIndex(has);
+    if (!path) return 0;
+    const k = decodeKey(path)[0];
+    const i = this.keys ? this.keys.indexOf(String(k)) : Number(k);
+    if (!(i >= 0 && i < (this.starts as Float64Array).length - 1)) return -1;
+    const at = this.member(i).findIndex(has);
+    return at < 0 ? -1 : (this.starts as Float64Array)[i] + at;
+  }
 }
 
 const MAX_STRING = 10_000;

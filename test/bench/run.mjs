@@ -32,6 +32,10 @@ const LIMITS = {
   quality: 16,
   'scroll: long lines': 0.03,
   'scroll: grid of 200 columns': 0.03,
+  'scroll: long chats': 0.03,
+  'scroll: Chinese text and long numbers': 0.03,
+  'edit: 30 MB of JSON, first key': 2.5,
+  'edit: 30 MB of JSON, next keys': 0.12,
 };
 /** The longest time the view may be blocked, in passes (and never under 50 ms). */
 const BLOCK_LIMIT = 0.5;
@@ -208,6 +212,43 @@ async function run(mb) {
   await scroll('scroll: long lines', app.views.formatted, document.querySelector('.formatted .scroller'), '.row');
   app.setView('grid');
   await scroll('scroll: grid of 200 columns', app.views.grid, document.querySelector('.gscroll'), '.grow');
+  // Other shapes of text: long turns of a chat, and Chinese text with numbers that need all their digits.
+  const small = async (name, file, make) => {
+    const text = Array.from({ length: 2000 }, (_, i) => JSON.stringify(make(i)).replace(/"(\d{19})"/g, '$1')).join('\n');
+    harness.send({ type: 'init', doc: { uri: `file:///${file}`, fileName: file, languageId: 'jsonl', isJsonl: true, host: 'preview' }, text, version: 502, bytes: text.length, config: harness.config({ reports: false }) });
+    while (app.model.count !== 2000 || !app.model.complete || app.doc.fileName !== file) await next();
+    app.setView('formatted');
+    await scroll(name, app.views.formatted, document.querySelector('.formatted .scroller'), '.row');
+  };
+  const talk = 'The query waits for a lock that the other session holds until it ends. '.repeat(60);
+  await small('scroll: long chats', 'chat.jsonl', (i) => ({ id: i, messages: Array.from({ length: 6 }, (_, k) => ({ role: k % 2 ? 'assistant' : 'user', content: `${i}/${k} ${talk}` })) }));
+  await small('scroll: Chinese text and long numbers', 'zh.jsonl', (i) => ({ 编号: String(9007199254740993000n + BigInt(i)), 内容: `第 ${i} 行：请求超时，正在重试。`.repeat(40) }));
+
+  // Typing in one JSON value of 30 MB.
+  const items = Array.from({ length: Math.round((20 * 1048576) / 150) }, (_, i) => record(i));
+  let length = 0;
+  let version = 600;
+  {
+    const text = JSON.stringify(items, null, 2);
+    length = text.length;
+    window.editAt = text.indexOf('"msg": "', Math.floor(length / 2)) + 9;
+    harness.send({ type: 'init', doc: { uri: 'file:///big.json', fileName: 'big.json', languageId: 'json', isJsonl: false, host: 'preview' }, text, version, bytes: length, config: harness.config({ reports: false }) });
+  }
+  items.length = 0;
+  while (app.model.isJsonl || !app.model.complete) await next();
+  const keys = [];
+  for (let k = 0; k < 21; k++) {
+    await rest(k === 0 ? 200 : 20);
+    const old = app.model;
+    const t0 = performance.now();
+    harness.send({ type: 'edit', base: version, version: ++version, lineCount: 1, chars: ++length, eol: 1, changes: [{ sl: 0, sc: 0, el: 0, ec: 0, at: window.editAt, len: 0, text: 'x' }] });
+    while (app.model === old) await next();
+    void document.body.offsetHeight;
+    keys.push(performance.now() - t0);
+  }
+  if (harness.posted('resync').length || !app.model.valid) throw new Error('the change was not patched in');
+  steps['edit: 30 MB of JSON, first key'] = { ms: keys[0], block: 0 };
+  steps['edit: 30 MB of JSON, next keys'] = { ms: keys.slice(1).sort((a, b) => a - b)[10], block: 0 };
   return { lines: n, mb: Math.round(bytes / 1048576), pass, steps, heapMB, heapEndMB };
 }
 
@@ -216,8 +257,8 @@ function report(r) {
   const over = [];
   const allowedBlock = Math.max(50, r.pass * BLOCK_LIMIT);
   for (const [name, s] of Object.entries(r.steps)) {
-    // A scroll step does not depend on the size of the file: it is compared with the pass of 60 MB.
-    const passes = s.ms / (name.startsWith('scroll') ? (r.pass * 60) / r.mb : r.pass);
+    // A scroll step or a key does not depend on the size of the file: it is compared with the pass of 60 MB.
+    const passes = s.ms / (/^(scroll|edit)/.test(name) ? (r.pass * 60) / r.mb : r.pass);
     const slow = passes > LIMITS[name];
     // The browser reports a block only from 50 ms on.
     const stuck = s.block > allowedBlock;
