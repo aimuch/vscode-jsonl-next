@@ -1831,6 +1831,10 @@ body.vscode-high-contrast-light .grow.err > .gcells {
   text-overflow: ellipsis;
 }
 
+.gc-gap {
+  flex: none;
+}
+
 .gc-t {
   min-width: 0;
   overflow: hidden;

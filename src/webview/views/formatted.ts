@@ -8,6 +8,7 @@ import { icon } from '../icons';
 import { emptyState } from '../ui';
 import { isTextQuery, K_ERROR, K_VALUE, stepIn, type Query } from '../model';
 import { buildLines, countLines, isFolded, lineHtml, lineText, type PLine } from './lines';
+import { syncRows } from './rows';
 
 /** Browsers cap element height near 33.5M px. Above this the scroll space is scaled. */
 const MAX_SCROLL_PX = 30_000_000;
@@ -628,11 +629,12 @@ export class FormattedView implements View {
       i++;
     }
     const focus = this.focusedControl();
-    this.rows.innerHTML = html.join('');
+    const q = isTextQuery(app.query) ? app.query : undefined;
+    const made = syncRows(this.rows, html, q ? JSON.stringify([q.text, q.caseSensitive, q.regex, q.re?.flags]) : '');
     this.rendered = html.length;
     this.markActive();
     if (focus) this.refocus(focus);
-    if (isTextQuery(app.query)) this.markMatches(app.query);
+    if (q) this.markMatches(q, made);
     if (this.rowBit && !this.remeasuring) {
       const anchor = this.rowAt(virtTop);
       const into = virtTop - this.topOf(anchor);
@@ -764,7 +766,15 @@ export class FormattedView implements View {
       const size = m.lineSize(r);
       more = m.large ? Math.max(1, size - new TextEncoder().encode(shown).length) : Math.max(1, size - shown.length);
     }
-    return highlightRaw(shown) + (more > 0 ? this.truncNote(more, m.large) : '');
+    // The part of a long line beyond the right edge is plain text: it gets its colors when it is scrolled into view.
+    let lit = this.app.state.wrap ? shown.length : Math.min(shown.length, this.litChars());
+    if (lit < shown.length && /[\ud800-\udbff]/.test(shown[lit - 1])) lit++;
+    return highlightRaw(shown.slice(0, lit)) + esc(shown.slice(lit)) + (more > 0 ? this.truncNote(more, m.large) : '');
+  }
+
+  /** Characters up to the right edge of the view and some more (no font here has characters under 4 px). */
+  private litChars(): number {
+    return Math.ceil((this.scroller.scrollLeft + (this.scroller.clientWidth || 800)) / 4 / 200) * 200;
   }
 
   private actionsHtml(r: number): string {
@@ -778,9 +788,9 @@ export class FormattedView implements View {
   }
 
   /** Marks plain-text or regex matches in `.code-text`, including matches spanning several token spans. */
-  private markMatches(query: Query): void {
+  private markMatches(query: Query, rows: HTMLElement[]): void {
     if (!query.text || (query.regex && !query.re)) return;
-    for (const codeEl of Array.from(this.rows.querySelectorAll<HTMLElement>('.code-text'))) {
+    for (const codeEl of rows.flatMap((el) => Array.from(el.querySelectorAll<HTMLElement>('.code-text')))) {
       const full = codeEl.textContent ?? '';
       if (!query.re) {
         const hay = query.caseSensitive ? full : full.toLowerCase();
@@ -909,8 +919,10 @@ export class FormattedView implements View {
 
   private onHover(e: MouseEvent): void {
     const tok = (e.target as HTMLElement).closest('.ts, .tn') as HTMLElement | null;
-    if (!tok || tok.dataset.tip === '1') return;
-    tok.dataset.tip = '1';
+    // The text also gives the time since the current line.
+    const tipFor = String(this.app.state.active);
+    if (!tok || tok.dataset.tip === tipFor) return;
+    tok.dataset.tip = tipFor;
     const rowEl = tok.closest('.row') as HTMLElement | null;
     if (!rowEl) return;
     const r = Number(rowEl.dataset.r);

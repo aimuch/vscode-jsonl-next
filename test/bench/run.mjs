@@ -30,6 +30,8 @@ const LIMITS = {
   SQL: 0.5,
   'field counts': 3.5,
   quality: 16,
+  'scroll: long lines': 0.03,
+  'scroll: grid of 200 columns': 0.03,
 };
 /** The longest time the view may be blocked, in passes (and never under 50 ms). */
 const BLOCK_LIMIT = 0.5;
@@ -182,7 +184,31 @@ async function run(mb) {
   await time('field counts', () => app.toggleFields(true), () => !app.fieldsPanel.stopRun);
   app.toggleFields(false);
   await panel('quality', () => app.panels.openQuality(), () => app.panels.closeQuality());
-  return { lines: n, mb: Math.round(bytes / 1048576), pass, steps, heapMB, heapEndMB: heap() };
+  // One scroll step: script, style and layout (the median of 60).
+  const wide = Array.from({ length: 2000 }, (_, i) => JSON.stringify(Object.fromEntries(Array.from({ length: 200 }, (_, k) => [`field_${k}`, k % 3 ? (i * k) % 1000 : words[(i + k) % 13]])))).join('\n');
+  const heapEndMB = heap();
+  harness.send({ type: 'init', doc: { uri: 'file:///wide.jsonl', fileName: 'wide.jsonl', languageId: 'jsonl', isJsonl: true, host: 'preview' }, text: wide, version: 501, bytes: wide.length, config: harness.config({ reports: false }) });
+  while (app.model.count !== 2000 || !app.model.complete) await next();
+  const scroll = async (name, view, el, row) => {
+    await rest(100);
+    const all = [];
+    const firstRow = el.querySelector(row).id;
+    for (let k = 1; k <= 60; k++) {
+      el.scrollTop = 5000 + k * 40;
+      const t0 = performance.now();
+      view.paint();
+      void el.scrollHeight;
+      all.push(performance.now() - t0);
+      if (k % 5 === 0) await rest(0);
+    }
+    if (!el.querySelector(row) || el.querySelector(row).id === firstRow) throw new Error(`${name}: the view did not scroll`);
+    steps[name] = { ms: all.sort((a, b) => a - b)[30], block: 0 };
+  };
+  app.setView('formatted');
+  await scroll('scroll: long lines', app.views.formatted, document.querySelector('.formatted .scroller'), '.row');
+  app.setView('grid');
+  await scroll('scroll: grid of 200 columns', app.views.grid, document.querySelector('.gscroll'), '.grow');
+  return { lines: n, mb: Math.round(bytes / 1048576), pass, steps, heapMB, heapEndMB };
 }
 
 function report(r) {
@@ -190,12 +216,13 @@ function report(r) {
   const over = [];
   const allowedBlock = Math.max(50, r.pass * BLOCK_LIMIT);
   for (const [name, s] of Object.entries(r.steps)) {
-    const passes = s.ms / r.pass;
+    // A scroll step does not depend on the size of the file: it is compared with the pass of 60 MB.
+    const passes = s.ms / (name.startsWith('scroll') ? (r.pass * 60) / r.mb : r.pass);
     const slow = passes > LIMITS[name];
     // The browser reports a block only from 50 ms on.
     const stuck = s.block > allowedBlock;
     if (slow || stuck) over.push(name);
-    console.log(`  ${name.padEnd(36)} ${s.ms.toFixed(0).padStart(6)} ms ${passes.toFixed(2).padStart(6)} passes${s.block ? `   blocked ${s.block.toFixed(0)} ms` : ''}${check && (slow || stuck) ? '   ✗ over the limit' : ''}`);
+    console.log(`  ${name.padEnd(36)} ${s.ms.toFixed(s.ms < 10 ? 1 : 0).padStart(6)} ms ${passes.toFixed(3).padStart(6)} passes${s.block ? `   blocked ${s.block.toFixed(0)} ms` : ''}${check && (slow || stuck) ? '   ✗ over the limit' : ''}`);
   }
   return over;
 }

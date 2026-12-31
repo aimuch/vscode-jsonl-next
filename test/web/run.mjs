@@ -2263,6 +2263,90 @@ await scenario('W60', 'Commit heatmap: calendar, modules, author, commit list, k
   check.eq('the buttons ask the host', await page.evaluate(() => window.__posted.slice(-3).map((m) => m.type)), ['pickRepository', 'refresh', 'openAsJsonl']);
 });
 
+await scenario('W62', 'Scrolling keeps rows: after any steps they are the same as newly made ones', [], async ({ page, check, shot }) => {
+  const words = ['alpha', 'beta', 'gamma 中文', 'delta 😀', 'omega'];
+  const record = (i) => {
+    const o = { id: i, long: Array.from({ length: 80 }, (_, k) => words[(i + k) % 5]).join(' '), nested: { a: i, list: [{ x: i }, { x: 2 }] } };
+    for (let k = 0; k < 60; k++) o[`f${k}`] = k % 4 ? (i * k) % 997 : words[(i + k) % 5];
+    return i % 31 === 7 ? '{"broken": ' : JSON.stringify(o);
+  };
+  await open(page, 'wide.jsonl', { text: Array.from({ length: 600 }, (_, i) => record(i)).join('\n') });
+  await complete(page);
+  // Compares the rows with the rows the view makes when it has none to keep.
+  const stale = (sel, box) =>
+    page.evaluate(
+      async ([s, b]) => {
+        const scroller = document.querySelector(s);
+        const rows = scroller.querySelector(b);
+        const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        const text = () => {
+          const copy = rows.cloneNode(true);
+          for (const el of copy.querySelectorAll('[class]')) el.className = [...el.classList].sort().join(' ');
+          return [...copy.children].map((el) => el.outerHTML);
+        };
+        await frame();
+        const kept = text();
+        // Copies in their place: the scroll size stays, and none of them is a row the view knows.
+        rows.replaceChildren(...[...rows.children].map((el) => el.cloneNode(true)));
+        scroller.dispatchEvent(new Event('scroll'));
+        await frame();
+        const made = text();
+        const i = kept.findIndex((h, k) => h !== made[k]);
+        if (kept.length === made.length && i < 0) return '';
+        const [a, c] = [kept[i] ?? '', made[i] ?? ''];
+        const at = Math.max(0, [...a].findIndex((ch, k) => ch !== c[k]) - 40);
+        return `${kept.length}/${made.length} rows, first difference in row ${i}: ${a.slice(at, at + 120)} | ${c.slice(at, at + 120)}`;
+      },
+      [sel, box],
+    );
+  let seed = 7;
+  const rnd = (n) => (seed = (seed * 48271) % 2147483647) % n;
+  const scrollBy = (sel, x, y) => page.evaluate(([s, dx, dy]) => document.querySelector(s).scrollBy(dx, dy), [sel, x, y]);
+  const run = async (name, sel, box, row, steps) => {
+    const wrong = [];
+    for (let k = 0; k < steps; k++) {
+      const what = rnd(7);
+      if (what < 4) await scrollBy(sel, rnd(3) ? 0 : rnd(2400) - 1100, rnd(900) - 300);
+      else if (what === 4) await page.evaluate(([s, r]) => { const all = document.querySelectorAll(`${s} ${r}`); all[all.length >> 1]?.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: all.length % 2 === 1 })); }, [sel, row]);
+      else if (what === 5) await page.keyboard.press('b');
+      else await page.evaluate((q) => { const i = document.querySelector('.toolbar input[type="search"]'); i.value = q; i.dispatchEvent(new Event('input', { bubbles: true })); }, ['', 'beta', 'delta', 'x'][rnd(4)]);
+      if (what === 6) await page.waitForTimeout(250);
+      if (k % 2) continue;
+      const d = await stale(sel, box);
+      if (d) wrong.push(`${name} step ${k} (${what}): ${d}`);
+    }
+    check.eq(`${name}: no row is out of date`, wrong.slice(0, 3), []);
+  };
+  await run('formatted', '.formatted .scroller', '.rows', '.row.first .code-text', 60);
+  await tabBtn(page, 'grid').click();
+  await page.waitForSelector('.grow');
+  await run('grid', '.gscroll', '.grows', '.gc:not(.num)', 60);
+  await page.keyboard.press('Escape');
+
+  // Columns out of view have no cells, but every action still finds the right column.
+  await page.evaluate(() => { const i = document.querySelector('.toolbar input[type="search"]'); i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); });
+  await page.waitForTimeout(250);
+  await page.evaluate(() => { const s = document.querySelector('.gscroll'); s.scrollTo(s.scrollWidth, 0); });
+  await page.waitForTimeout(100);
+  check.ok('few cells in the page', (await page.locator('.grow[data-id="2"] .gc').count()) < 40);
+  const placed = await page.evaluate(() => [...document.querySelectorAll('.grow[data-id="2"] .gc:not(.num)')].every((c) => Math.abs(c.getBoundingClientRect().left - document.querySelector(`.gh[aria-colindex="${c.getAttribute('aria-colindex')}"]`).getBoundingClientRect().left) < 1));
+  check.ok('each cell is under its header', placed);
+  const last = page.locator('.grow[data-id="2"] .gc').last();
+  check.eq('the last column shows its value', (await last.innerText()).trim(), String((2 * 59) % 997));
+  await last.dblclick();
+  check.eq('the editor opens on the value of that column', await page.locator('.gedit').inputValue(), String((2 * 59) % 997));
+  await page.keyboard.press('Escape');
+
+  // An open sub-grid stays when its cell is scrolled out of view.
+  await page.evaluate(() => document.querySelector('.gscroll').scrollTo(0, 0));
+  await page.waitForTimeout(100);
+  await page.locator('.grow[data-id="2"] .vchip').first().click();
+  await page.evaluate(() => { const s = document.querySelector('.gscroll'); s.scrollTo(s.scrollWidth, 0); });
+  await page.waitForTimeout(100);
+  check.eq('the open sub-grid is still there', await page.locator('.grow[data-id="2"] .gsub').count(), 1);
+  await shot('A wide grid scrolled to its last column');
+});
+
 await scenario('W61', 'Commit heatmap: large, old and empty histories, errors, Chinese, light, narrow', [], async ({ page, check, shot }) => {
   // 100,000 commits, the most the host sends.
   const big = history(100_000, 0.5);

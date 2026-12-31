@@ -42,6 +42,7 @@ import {
   type JVal,
 } from '../json';
 import { icon } from '../icons';
+import { syncRows } from './rows';
 import { keepTyping } from '../keys';
 import { busyBar, emptyState } from '../ui';
 import { lowerBound, type Parsed } from '../model';
@@ -54,6 +55,9 @@ const MAX_COLUMNS = 300;
 const NESTED_ROWS = 200;
 const NESTED_COLS = 50;
 const CELL_CHARS = 300;
+/** With more columns than this, only the ones on screen (and this many px on both sides) have cells. */
+const ALL_CELLS_COLS = 30;
+const OVERSCAN_PX = 400;
 const CELL_CHARS_WRAP = 5000;
 /**
  * Column ids. A data key is its own id. The built-in columns start with U+0001, and a data key
@@ -117,6 +121,10 @@ export class GridView implements View {
   private ratio = 1;
   private readonly heights = new Map<number, number>();
   private readonly rowH: number;
+  /** Left edge of each column and the total width, in px. */
+  private lefts: number[] = [0];
+  /** The columns after the pinned ones that have cells: [from, to). */
+  private span: [number, number] | null = null;
   private dragging: { col: string; startX: number; startW: number } | null = null;
   private dragRaf = 0;
   private jsonActive = -1;
@@ -970,17 +978,19 @@ export class GridView implements View {
     }
     const first = Math.max(0, lo - 3);
     const html: string[] = [];
+    this.updateSpan();
     let i = first;
     while (i < this.rowIds.length && this.offsets[i] < virtTop + vh + this.rowH * 4) {
       html.push(this.rowHtml(this.rowIds[i], i));
       i++;
     }
     this.rowsEl.style.transform = `translateY(${st + this.offsets[first] - virtTop}px)`;
-    this.rowsEl.innerHTML = html.join('');
+    syncRows(this.rowsEl, html);
     this.scroll.setAttribute('aria-rowcount', String(this.rowIds.length + 1));
     this.scroll.setAttribute('aria-colcount', String(this.allCols().length));
-    this.markActive();
-    if (this.cellRange) this.markRangeCells();
+    // Kept rows may still carry marks that were set without painting.
+    this.markRows();
+    this.markRangeCells();
     this.measure(first);
   }
 
@@ -1034,7 +1044,26 @@ export class GridView implements View {
       cells.push(`<div class="gc num sticky last-pin" role="gridcell" aria-colindex="1" style="width:var(--w0);left:var(--x0)">${id + 1}</div>`);
       cells.push(`<div class="gc err-cell" role="gridcell" aria-colindex="2">${icon('warning', 12)}<span>${esc(p.message)}</span></div>`);
     } else {
+      const [from, to] = this.span ?? [0, cols.length];
+      const gap = (a: number, b: number) => {
+        if (b > a) cells.push(`<div class="gc-gap" role="none" style="width:calc(var(--x${b}) - var(--x${a}))"></div>`);
+      };
       cols.forEach((c, i) => {
+        if (i > lastPin && (i < from || i >= to)) {
+          // One empty box stands for the cells left of the view, another one for those right of it.
+          if (i === lastPin + 1 && from > i) gap(i, from);
+          else if (i === Math.max(to, lastPin + 1)) gap(i, cols.length);
+          // An open sub-grid stays, also when its cell is out of view.
+          if (open.size) {
+            const rel = this.cellPath(id, c);
+            if (open.has(`${id}|${rel}`)) {
+              const v = this.cell(id, c);
+              const x = typeof v === 'string' && unpacked.has(rel) ? tryUnpackJsonString(v) : v;
+              if (x !== undefined && isContainer(x)) details.push(this.detailHtml(id, c, x));
+            }
+          }
+          return;
+        }
         const isPin = c === NUM || pinned.has(c);
         const pinCls = isPin ? ` sticky${i === lastPin ? ' last-pin' : ''}` : '';
         const style = isPin ? `style="width:var(--w${i});left:var(--x${i})"` : `style="width:var(--w${i})"`;
@@ -1105,13 +1134,36 @@ export class GridView implements View {
   /** Column widths (--wN), column left edges (--xN) and the total width (--gw) as CSS variables. */
   private applyWidths(): void {
     let left = 0;
+    this.span = null;
+    this.lefts = [];
     this.allCols().forEach((c, i) => {
+      this.lefts.push(left);
       const w = this.width(c);
       this.scroll.style.setProperty(`--w${i}`, `${w}px`);
       this.scroll.style.setProperty(`--x${i}`, `${left}px`);
       left += w;
     });
+    this.lefts.push(left);
+    this.scroll.style.setProperty(`--x${this.lefts.length - 1}`, `${left}px`);
     this.scroll.style.setProperty('--gw', `${left}px`);
+  }
+
+  /** Chooses the columns that get cells. They stay the same until the view leaves them, so rows can be kept. */
+  private updateSpan(): void {
+    const n = this.lefts.length - 1;
+    // Wrapped cells make a row as high as its tallest cell: all of them are needed.
+    if (n <= ALL_CELLS_COLS || this.app.state.wrap) {
+      this.span = null;
+      return;
+    }
+    const a = this.scroll.scrollLeft;
+    const b = Math.min(this.lefts[n], a + (this.scroll.clientWidth || 800));
+    if (this.span && this.lefts[this.span[0]] <= a && this.lefts[this.span[1]] >= b) return;
+    let from = 0;
+    while (from < n && this.lefts[from + 1] <= a - OVERSCAN_PX) from++;
+    let to = from;
+    while (to < n && this.lefts[to] < b + OVERSCAN_PX) to++;
+    this.span = [from, to];
   }
 
   private detailHtml(id: number, col: string, v: JVal): string {
@@ -1282,7 +1334,7 @@ export class GridView implements View {
     }
     if (tEl.closest('.gdetail')) return;
     const cellEl = tEl.closest('.gc') as HTMLElement | null;
-    const colIdx = cellEl ? Array.from(cellEl.parentElement!.children).indexOf(cellEl) : -1;
+    const colIdx = cellEl ? cellIndex(cellEl) : -1;
     const rowIdx = this.rowIndexOf(id);
     if (cellEl && colIdx >= 0 && rowIdx >= 0 && this.allCols()[colIdx] !== NUM) {
       if (e.shiftKey && this.cellRange) {
@@ -1321,7 +1373,8 @@ export class GridView implements View {
       const ri = this.rowIndexOf(id);
       const cells = rowEl.querySelector('.gcells');
       if (!cells) return;
-      Array.from(cells.children).forEach((el, ci) => {
+      Array.from(cells.children).forEach((el) => {
+        const ci = cellIndex(el);
         el.classList.toggle('in-range', !!active && ri >= rMin && ri <= rMax && ci >= cMin && ci <= cMax);
       });
     });
@@ -1348,7 +1401,7 @@ export class GridView implements View {
       return;
     }
     const cellEl = tEl.closest('.gc') as HTMLElement | null;
-    const idx = cellEl ? Array.from(cellEl.parentElement!.children).indexOf(cellEl) : -1;
+    const idx = cellEl ? cellIndex(cellEl) : -1;
     const col = idx >= 0 ? this.allCols()[idx] : undefined;
     // A value cell opens the cell editor; the # cell and the others go to the source (or Value Inspector on .gz).
     if (cellEl && col && this.startEdit(id, col, cellEl)) return;
@@ -1378,7 +1431,7 @@ export class GridView implements View {
       return;
     }
     const cellEl = tEl.closest('.gc') as HTMLElement | null;
-    const idx = cellEl ? Array.from(cellEl.parentElement!.children).indexOf(cellEl) : -1;
+    const idx = cellEl ? cellIndex(cellEl) : -1;
     const col = idx >= 0 ? this.allCols()[idx] : undefined;
     const rel = col && col !== NUM ? this.cellPath(id, col) : '';
     const val = col && col !== NUM ? this.cell(id, col) : this.record(id).kind === 'value' ? (this.record(id) as { kind: 'value'; value: JVal }).value : undefined;
@@ -1387,12 +1440,13 @@ export class GridView implements View {
 
   private onHover(e: MouseEvent): void {
     const cellEl = (e.target as HTMLElement).closest('.gc.ts, .gc.tn') as HTMLElement | null;
-    if (!cellEl || cellEl.dataset.tip === '1') return;
-    cellEl.dataset.tip = '1';
+    const tipFor = String(this.app.state.active);
+    if (!cellEl || cellEl.dataset.tip === tipFor) return;
+    cellEl.dataset.tip = tipFor;
     const rowEl = cellEl.closest('.grow') as HTMLElement | null;
     if (!rowEl) return;
     const id = Number(rowEl.dataset.id);
-    const idx = Array.from(cellEl.parentElement!.children).indexOf(cellEl);
+    const idx = cellIndex(cellEl);
     const col = idx >= 0 ? this.allCols()[idx] : undefined;
     if (!col || col === NUM) return;
     const v = this.cell(id, col);
@@ -2012,6 +2066,11 @@ export class GridView implements View {
       this.refilter();
     }
   }
+}
+
+/** The column of a cell. Not its place in the row: columns out of view have no cell. */
+function cellIndex(el: Element): number {
+  return Number(el.getAttribute('aria-colindex') ?? 0) - 1;
 }
 
 function isFilterActive(f: ColFilter | undefined): boolean {
