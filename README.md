@@ -18,6 +18,7 @@ Download `jsonl-next-<version>.vsix` from the [GitHub Releases](../../releases) 
 ### Formatted view (default)
 
 - **JSONL Focus mode** — every line stays on one line, and only the current or selected lines are pretty-printed. Move the cursor in the text editor and the preview follows.
+- **Lines as a summary**: in a narrow view, a line that is not pretty-printed shows its time, level, source and message first, then the other fields. The list button in the toolbar (or `jsonlNext.jsonl.rowText`) switches to the JSON text and back.
 - **JSONL Expand all mode** — every line is pretty-printed.
 - Fold and unfold any object or array.
 - Invalid lines get a red mark with the line and column of the error. Other lines are not affected.
@@ -30,11 +31,11 @@ Download `jsonl-next-<version>.vsix` from the [GitHub Releases](../../releases) 
 - **Bookmarks, Timeline & Trace Waterfall**: press `B` (or `Alt+Click` the line number) to bookmark lines, `[` / `]` to jump between bookmarks, open the **Timeline** bar to brush time windows, or right-click any `trace_id` / `request_id` (`Trace call flow`) to view a Gantt latency waterfall across matching spans.
 - **Fields sidebar** (the first toolbar button, JSON Lines): the type, fill rate, most frequent values and number distribution of every field. Tick values or a histogram bar to filter; the filter is written into the search box as `jq`, so you can read and edit it.
 - **Pivot Summary, Charts & Data Quality** (the **Analyze** menu): open **Pivot & Group By** for 1D aggregations (`Count`, `Share %`, `Sum`, `Avg`, `Min`, `p50`, `p95`, `Max` via $O(1)$-memory streaming sketches) or **2D Cross-Tab** heatmaps, open **Charts explorer** for interactive SVG time-series / bar / scatter plots (click any point to jump to its line), or open **Data quality & duplicates** to clean up syntax errors, duplicates, type drift, and missing core fields.
-- **SQL Query Mode**: run lightweight SQL queries (`SELECT service, COUNT(*), AVG(ms) WHERE status >= 500 GROUP BY service ORDER BY 2 DESC LIMIT 20`) directly in the search bar (auto-detected on `SELECT` or via the `SQL` toggle) and inspect/export the projected result table.
+- **SQL Query Mode**: type a `SELECT` into the search box (or use the `SQL` toggle) and inspect or export the result table, for example `SELECT service, COUNT(*) AS n, P95(ms) FROM t WHERE status >= 500 GROUP BY service HAVING n > 10 ORDER BY n DESC LIMIT 20`. See [SQL](#sql).
 - **JSON Schema Validation & Multi-Language Code Gen**: validate records against a `.schema.json` file (or a pasted schema, or one inferred from the data) and filter invalid lines in one click, or generate **TypeScript**, **JSON Schema**, **Pydantic**, **Zod**, **Go `struct`**, **Rust `serde`**, **DuckDB SQL**, and **Python Polars** snippets.
 - **Follow** (the arrow button, JSON Lines): the view stays at the last line while lines are added, like `tail -f`.
 - **Compare Lines, Cross-File Diff & Multi-File Merge**: select two lines to diff field by field, click **Compare with file…** (`jsonlNext.compareFiles`, with streaming hash-indexed support for >50 MB files and **LLM Chat Eval Side-by-Side**), or right-click multiple files in Explorer for **Merge Open JSON/JSONL Files…** (`jsonlNext.mergeFiles`).
-- **Command Palette & Responsive Toolbar**: press `?` or `Cmd/Ctrl+Shift+P` for quick command/shortcut lookup; in narrow split panes, buttons that do not fit move into the **Analyze** menu.
+- **Command Palette & Responsive Toolbar**: press `?` or `Cmd/Ctrl+Shift+P` for quick command/shortcut lookup; the toolbar takes one row at every width, and the buttons that do not fit are in the menu at its end.
 - **Random sample** (**Analyze** menu): look at up to 100 random lines of the current rows; every view, tool and export uses the sample.
 - **Export & Redaction** (the download button): copy rows directly as **TSV (Excel / Sheets)** or stream exports as **JSON Lines (`.jsonl`)**, **CSV (`.csv`)**, **TSV (`.tsv`)**, **JSON Array (`.json`)**, **Markdown Table (`.md`)**, or **SQL (`CREATE TABLE` + `INSERT`, `.sql`)** — with optional **Redact secrets & PII** masking (also available via right-click **Copy redacted JSON**).
 
@@ -78,7 +79,7 @@ It reads the checked-out branch with your own Git and sends nothing anywhere. Da
 
 VS Code does not give extensions the text of a file above 50 MB, and has no text view for compressed files. JSONL Next reads these files from disk itself, in their own panel:
 
-- A JSON Lines file shows while it loads: the first rows are there at once, and you can scroll, select and search as the rest arrives. A 300 MB file with 3.4 million lines takes about 8 seconds to load and scan on a recent laptop.
+- A JSON Lines file shows while it loads: the first rows are there at once, and you can scroll, select and search as the rest arrives. On a recent laptop, a 300 MB file with 2 million lines shows its first rows after 0.8 seconds and is loaded and scanned after about 2 seconds.
 - Only the lines on screen are decoded and parsed. Search runs in the background and shows its progress. In the Grid, sorting and column filters first read the columns they need (the status bar shows the progress).
 - **Edit a record** of a large JSON Lines file (the record editor or a grid cell), also of a compressed file and in other encodings: the line is replaced on disk (a compressed file is compressed again). The edit is refused when the file or the line changed since it was read, or when a character cannot be written in the file's encoding.
 - **Follow**: when a file only grows at its end (a log), the new lines are added to the view without reading the file again. A compressed file is decompressed again, and only what follows the text the view has is added. Without follow mode, a **Load new lines** button appears. Other changes show a **Reload** button.
@@ -100,7 +101,7 @@ Type plain text, a path query, or a jq or JSONPath query:
 | `ms>100` | Numeric compare (`>` or `<`) |
 | `level!=info` | Not equal |
 | `.level == "warn" and .ms > 100` | **jq** (a search that starts with `.` or `(.`): records for which the filter gives something other than `false` or `null` |
-| `select(.tags \| index("x"))` … `.user.name \| test("^a"; "i")` | jq functions: `select`, `map`, `has`, `index`, `rindex`, `indices`, `length`, `keys`, `type`, `test`, `contains`, `startswith`, `endswith`, `any`, `all`, `sort_by`, `group_by`, `unique`, `min`, `max`, `add`, `to_entries`, `paths`, `path`, `if … then … else … end`, `//`, `?` and more |
+| `select(.tags \| index("x"))` … `.user.name \| test("^a"; "i")` | jq functions: `select`, `map`, `has`, `index`, `rindex`, `indices`, `length`, `keys`, `type`, `test`, `contains`, `startswith`, `endswith`, `any`, `all`, `sort_by`, `group_by`, `unique`, `min`, `max`, `add`, `to_entries`, `paths`, `path`, `limit`, `first`, `until`, `capture`, `sub`, `gsub`, `fromdate`, `strftime`, `tostream`, `if … then … else … end`, `//`, `?` and more |
 | `.ms as $t \| select($t > 100)`, `reduce .items[] as $i (0; . + $i.n)`, `def big: .ms > 100; select(big)` | jq variables and patterns (`as $x`, `as [$a, $b]`, `as {a: $x}`), `reduce`, `foreach`, `def` (with filter and `$value` parameters, recursion), `try … catch`, `label` / `break`, and assignment (`=`, `\|=`, `+=`, `//=`, …) on a copy of the value |
 | `$..user[?@.name == "Ada"]` | **JSONPath** (RFC 9535, a search that starts with `$`): filters, `..`, `*`, slices, unions, `length()`, `count()`, `match()`, `search()`. On JSON Lines, `$[?…]` tests each record |
 
@@ -112,6 +113,19 @@ More jq:
 - Destructuring alternatives: `. as [$a] ?// {a: $a} | …`.
 - Modules: `import "lib/util" as u;`, `include "common";` and `import "conf" as $conf;` (data). Paths are relative to the folder of the file: `lib/util.jq` (or `lib/util/util.jq`), `conf.json`.
 - `input` and `inputs`: the query runs once over the whole file, as `jq -n`. `[inputs | .ms] | add` shows the total in the status bar; `inputs | select(.level == "warn")` marks those records as matches.
+
+The tests compare about 600 queries with the results of jq 1.8. Some things are different: `env` is empty and `input_filename` is `null` (the view has no process and no file of its own), `infinite` inside an array is written as `null`, and `nextafter` is not supported.
+
+#### SQL
+
+One file is one table; its name after `FROM` does not matter.
+
+- `SELECT [DISTINCT] … [WHERE …] [GROUP BY …] [HAVING …] [ORDER BY …] [LIMIT n] [OFFSET n]`. Nested fields are paths: `user.name`.
+- Expressions work in every part: arithmetic, `CASE`, `BETWEEN`, `IN`, `LIKE`, `IS NULL`, `CAST`, text functions (`LOWER`, `SUBSTR`, `REPLACE`, `CONCAT`, …), number functions (`ROUND`, `ABS`, `MOD`, …), `COALESCE`, `NULLIF`, and `DATE_TRUNC('hour', ts)`, `DATE`, `STRFTIME` for times.
+- Aggregates: `COUNT`, `COUNT(DISTINCT …)`, `SUM`, `AVG`, `MIN`, `MAX`, `MEDIAN`, `P50` / `P95` / `P99`, each with an optional `FILTER (WHERE …)`.
+- Not supported: `JOIN`, subqueries and window functions.
+- `/` always gives a fraction (`3 / 2` is `1.5`). A minus sign needs spaces around it, because `ms-2` can be the name of a field.
+- Above 100,000 different values, and for percentiles above 1,000,000 numbers, the result is an estimate, and the status bar says so.
 
 In the Formatted view, the filter button shows only the matching lines. Other active filters (bookmarks, time range, sample, columns) show as chips under the toolbar; click the × on a chip to remove one.
 
@@ -134,7 +148,7 @@ Click the gear at the top right of the view. The panel changes the same settings
 - **Theme**: Follow VS Code, Light, Dark, or Follow system (the operating system's light or dark mode).
 - **Word wrap**: Follow editor (`editor.wordWrap`), On, or Off.
 - **Language**: Follow VS Code, English, or 简体中文 (Simplified Chinese). Right-click menus and the VS Code Settings editor always use the VS Code display language; they are translated through `package.nls.zh-cn.json`.
-- Indent, default view, default JSON Lines mode, graph node limit, editor sync, Format Document for JSONL, and the Expand Selected Lines reminder.
+- Indent, default view, default JSON Lines mode, line text, graph node limit, editor sync, Format Document for JSONL, and the Expand Selected Lines reminder.
 
 ## How to open
 
@@ -167,6 +181,7 @@ Both commands are in the right-click menu and the Command Palette for JSON and J
 | `jsonlNext.language` | `auto` | `auto` (follow the VS Code display language), `en`, or `zh-cn`. |
 | `jsonlNext.wordWrap` | `followEditor` | `followEditor` (use `editor.wordWrap`), `on`, or `off`. `Alt+Z` toggles it in the open view. |
 | `jsonlNext.jsonl.expandMode` | `focus` | `focus` or `all`. |
+| `jsonlNext.jsonl.rowText` | `auto` | What a line shows when it is not pretty-printed: `summary` (time, level, source and message, then the other fields), `raw` (the JSON text), or `auto` (a summary in a narrow view, the JSON text in a wide one or with word wrap). |
 | `jsonlNext.indent` | `2` | Spaces per indent level in the viewer and the record editor. |
 | `jsonlNext.graph.maxNodes` | `1500` | The graph stops adding nodes after this number. |
 | `jsonlNext.preview.followActiveEditor` | `true` | The preview switches to the JSON/JSONL editor that becomes active. |

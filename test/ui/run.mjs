@@ -183,7 +183,12 @@ try {
     await sleep(600);
     check('Alt+Z again turns it back', (await wrapped()) === before);
 
-    await frame.click('.toolbar .gear-btn');
+    // In a narrow view the button is in the menu at the end of the toolbar.
+    if (await frame.isVisible('.toolbar .gear-btn')) await frame.click('.toolbar .gear-btn');
+    else {
+      await frame.click('.toolbar .tools-btn');
+      await frame.click('.tools-menu [data-proxy="settings"]');
+    }
     await frame.waitForSelector('.settings.active', { timeout: 5000 });
     await frame.click('.settings-seg[data-key="theme"] .seg-btn[data-value="light"]');
     let saved = '';

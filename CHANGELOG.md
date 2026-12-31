@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- **A calmer look**: five text sizes, three corner sizes, three control heights and one color for icons. Only what is on, a warning or an error stands out. Menus and floating controls are translucent, unless the system or a high contrast theme asks for less. Errors, warnings, links and line numbers have a contrast of at least 4.5:1 in the tested themes.
+- **Narrow views**: the toolbar takes one row at every width (it took up to three), with the other buttons in the menu at its end. A line shows a summary (time, level, source, message, then the other fields) instead of the same JSON keys in every line. `jsonlNext.jsonl.rowText` chooses.
+- **SQL**: expressions, `CASE`, functions, `HAVING`, `DISTINCT`, `OFFSET`, `MEDIAN` and percentiles, `FILTER (WHERE …)` and `DATE_TRUNC`. `MIN` and `MAX` work on text, and long numbers compare exactly. The results are checked against SQLite.
+- **jq**: dates, regular expressions with all flags, `limit`, `until`, `repeat`, streams, slices as paths and math functions. The results are checked against jq 1.8.
+- **Scrolling** does 20 to 50 times less work per step in wide grids and long lines.
+- **Editing a large JSON document**: a key press in a 30 MB document reaches the Formatted view and the Grid in under 10 ms (it was about 140 ms), after a slower first one.
+- **Sorting** a column of text takes about half the time, and turning a sort around is immediate. Large files are read faster.
+- **Tooltips** on grid cells show only when the text is cut off.
+- **Fix**: jq kept no results that came before an error under `?`, and lost the rest of a pipe after `label … break`.
+- **Fix**: in SQL, columns with the same name overwrote each other, and `100 < ms` matched records where `ms` is `null`.
+
 ## 1.4.0
 
 - **Commit heatmap** of the Git repository that is open in VS Code: run **JSONL Next: Show Commit Heatmap of the Open Repository**, also in the **…** menu of the Source Control view. A calendar shows the commits (or changed lines) of each day; a second chart shows where the changes of each release, month or week went, by folder. Choose an author, click a square for its commits, or open the whole history as JSON Lines to use the grid, SQL and pivot on it.
