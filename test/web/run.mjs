@@ -1930,7 +1930,7 @@ await scenario('W56', 'v1.3 toolbar in narrow views, empty states, infer schema,
   let r = await complete(page);
   const toolbarRows = () => page.evaluate(() => new Set([...document.querySelectorAll('.toolbar > *')].filter((e) => e.offsetParent).map((e) => Math.round((e.getBoundingClientRect().top + e.getBoundingClientRect().height / 2) / 12))).size);
   const overflow = () => page.evaluate(() => [...document.querySelectorAll('.toolbar button, .toolbar input')].filter((e) => e.offsetParent && e.getBoundingClientRect().right > innerWidth + 1).length);
-  for (const [w, want] of [[1280, 1], [1000, 2], [700, 2], [440, 2]]) {
+  for (const [w, want] of [[1280, 1], [1181, 1], [1179, 1], [901, 1], [899, 1], [521, 1], [341, 1], [320, 2]]) {
     await page.setViewportSize({ width: w, height: 700 });
     await page.waitForTimeout(120);
     check.eq(`${w}px: toolbar rows, and nothing outside the view`, [await toolbarRows(), await overflow()], [want, 0]);
@@ -2345,6 +2345,97 @@ await scenario('W62', 'Scrolling keeps rows: after any steps they are the same a
   await page.waitForTimeout(100);
   check.eq('the open sub-grid is still there', await page.locator('.grow[data-id="2"] .gsub').count(), 1);
   await shot('A wide grid scrolled to its last column');
+});
+
+await scenario('W63', 'Narrow view: lines as a summary, one toolbar row, every button in the menu', [], async ({ page, check, shot }) => {
+  const log = (i) => ({ id: 1000 + i, ts: new Date(1.79e12 + i * 1000).toISOString(), level: ['info', 'warn', 'error'][i % 3], service: ['api', 'billing'][i % 2], trace_id: `tr_${i}z`, msg: `request <b>${i}</b>\nfinished`, user: { id: i } });
+  const rows = Array.from({ length: 60 }, (_, i) => log(i));
+  const text = `${rows.map((x) => JSON.stringify(x)).join('\n')}\n[1,2]\n"text"\n`;
+  await open(page, 'log.jsonl', { text });
+  await complete(page);
+  const line = (i) => rowLocator(page, i).locator('.code-text');
+  check.ok('wide: the JSON text', (await line(3).innerText()).startsWith('{"id":1003'));
+  await page.setViewportSize({ width: 400, height: 700 });
+  await line(3).locator('.sm-m').waitFor();
+  const cells = async (i) => [await line(i).locator('.sm-t').innerText(), await line(i).locator('.sm-l').innerText(), await line(i).locator('.sm-s').innerText(), await line(i).locator('.sm-m').innerText()];
+  check.eq('narrow: time, level, source and message as text', await cells(3), [rows[3].ts.slice(11, 19), 'info', 'billing', 'request <b>3</b> finished']);
+  check.eq('errors stand out', await line(5).locator('.sm-l.bad').count(), 1);
+  check.ok('the message is in view', await line(3).locator('.sm-m').evaluate((el) => el.getBoundingClientRect().left < innerWidth / 2 + 60));
+  check.eq('the toolbar is one row', await page.evaluate(() => document.querySelector('.toolbar').offsetHeight <= 45), true);
+
+  // The search still finds what a summary does not show, and says where.
+  await page.fill('.toolbar .search input', 'tr_41z');
+  const r = await report(page, (x) => x.query === 'tr_41z' && x.matches === 1);
+  check.eq('one match', r.matches, 1);
+  await page.fill('.toolbar .search input', '"id":10');
+  await report(page, (x) => x.matches === 60);
+  check.ok('the text around a match that is not in the summary', (await page.locator('.brief .sm-hit mark').first().innerText()) === '"id":10');
+  check.ok('search options show below the box while it is used', await page.locator('.case-btn').isVisible());
+  await page.click('.case-btn');
+  check.eq('and they work', await page.getAttribute('.case-btn', 'aria-pressed'), 'true');
+  await page.click('.case-btn');
+  await page.fill('.toolbar .search input', '');
+  await page.locator('.formatted .scroller').focus();
+  check.ok('and go away again', !(await page.locator('.case-btn').isVisible()));
+
+  await page.evaluate(() => document.querySelector('.formatted .scroller').scrollTo(0, 0));
+
+  // Every button of the wide toolbar is in the menu.
+  const menuIds = async () => {
+    await page.click('.tools-btn');
+    const ids = await page.$$eval('.tools-menu [data-proxy]', (els) => els.map((e) => e.dataset.proxy));
+    await page.keyboard.press('Escape');
+    return ids;
+  };
+  check.eq('buttons in the menu', await menuIds(), ['fields', 'mode-focus', 'mode-all', 'timeline', 'bm', 'summary', 'follow', 'wrap', 'export', 'open-text', 'palette', 'settings']);
+  const run = async (id) => {
+    await page.click('.tools-btn');
+    await page.click(`.tools-menu [data-proxy="${id}"]`);
+  };
+  await run('export');
+  const box = await page.locator('.export-menu').boundingBox();
+  check.ok('Export opens inside the view', box && box.x >= 0 && box.x + box.width <= 400 && box.y > 30, box);
+  await page.keyboard.press('Escape');
+  check.eq('Escape gives the focus back to the menu button', await page.evaluate(() => document.activeElement.classList.contains('tools-btn')), true);
+  await run('summary');
+  check.ok('JSON text on request', (await line(3).innerText()).startsWith('{"id":1003'));
+  await run('summary');
+  await run('wrap');
+  check.eq('a chosen summary stays one line with word wrap', await page.locator('.row.brief').first().evaluate((el) => el.offsetHeight < 25), true);
+  await run('wrap');
+  await run('mode-all');
+  await report(page, (x) => x.expandMode === 'all');
+  await run('mode-focus');
+  await report(page, (x) => x.expandMode === 'focus');
+  await tabBtn(page, 'grid').click();
+  await page.waitForSelector('.grow');
+  check.ok('Columns are in the menu of the grid', (await menuIds()).includes('cols'));
+  await run('cols');
+  check.ok('and open their panel', await page.locator('.col-picker').isVisible());
+  await page.keyboard.press('Escape');
+  await tabBtn(page, 'formatted').click();
+  await page.evaluate(() => document.querySelector('.formatted .scroller').scrollTo(0, 1e6));
+  await page.waitForTimeout(80);
+  check.eq('lines that are no objects show their JSON', [await line(60).innerText(), await line(61).innerText()], ['[1,2]', '"text"']);
+  await shot('Narrow view with summary lines');
+
+  // The errors move to the status bar, and a copied line is the line of the file.
+  await open(page, 'events.jsonl');
+  await complete(page);
+  await page.locator('.status .err-chip').click();
+  await report(page, (x) => x.active === 5);
+  await page.locator('.formatted .scroller').focus();
+  await page.keyboard.press('ControlOrMeta+c');
+  const copied = (await posted(page, 'copy')).at(-1);
+  check.ok('copy gives the JSON text', copied && copied.text.startsWith('{"id":1006'), copied);
+
+  // Chats, and records without any known field.
+  await open(page, 'chat.jsonl', { text: Array.from({ length: 5 }, (_, i) => JSON.stringify({ id: `c${i}`, messages: [{ role: 'system', content: 'You help.' }, { role: 'user', content: `Question ${i}` }] })).join('\n') });
+  await complete(page);
+  check.eq('a chat shows what the user asked', await line(2).locator('.sm-m').innerText(), 'Question 2');
+  await open(page, 'plain.jsonl', { text: Array.from({ length: 5 }, (_, i) => JSON.stringify({ x: i, y: i * 2, tags: ['a'] })).join('\n') });
+  await complete(page);
+  check.eq('other records show their fields', (await line(2).innerText()).replace(/\s+/g, ' '), 'x 2 y 4 tags [1]');
 });
 
 await scenario('W61', 'Commit heatmap: large, old and empty histories, errors, Chinese, light, narrow', [], async ({ page, check, shot }) => {

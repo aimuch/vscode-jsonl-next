@@ -3,6 +3,7 @@ import { errorMessage, prettyJson } from '../shared/jsonText';
 import type {
   DocInfo,
   ExpandMode,
+  RowText,
   ExportAssetFormat,
   ExportRowFormat,
   HostMessage,
@@ -141,6 +142,8 @@ export interface ColFilter {
 export interface UIState {
   view: ViewKind;
   expandMode: ExpandMode;
+  /** What a line that is not pretty-printed shows. */
+  rowText: RowText;
   query: string;
   caseSensitive: boolean;
   regex: boolean;
@@ -196,6 +199,7 @@ interface DocSaved {
   uri: string;
   view?: ViewKind;
   expandMode?: ExpandMode;
+  rowText?: RowText;
   wrap?: boolean;
   active?: number;
   selected?: number[];
@@ -236,11 +240,14 @@ const MAX_SAVED_DOCS = 15;
 const MAX_QUERY_HISTORY = 20;
 const SAMPLE_SIZE = 100;
 
-/** Toolbar layouts from narrow to wide: `mini` and `tiny` move more buttons into the Analyze menu. */
+/**
+ * Toolbar layouts from narrow to wide. All of them are one row: up to `compact` the buttons that
+ * do not fit are entries of the menu at the end of the toolbar.
+ */
 const TOOLBAR_LAYOUTS: [name: string, below: number][] = [
   ['tiny', 520],
-  ['mini', 820],
-  ['compact', 1080],
+  ['mini', 900],
+  ['compact', 1180],
   ['medium', 1440],
 ];
 
@@ -489,9 +496,9 @@ export class App {
     if (el) el.hidden = true;
     if (id === 'ac-menu') this.acIndex = -1;
     if (restoreFocus) {
-      if (id === 'export-menu') (this.toolbar?.querySelector('.export-btn') as HTMLElement | null)?.focus();
-      else if (id === 'hist-menu') (this.toolbar?.querySelector('.hist-btn') as HTMLElement | null)?.focus();
-      else if (id === 'tools-menu') (this.toolbar?.querySelector('.tools-btn') as HTMLElement | null)?.focus();
+      if (id === 'export-menu') this.shownButton('.export-btn')?.focus();
+      else if (id === 'hist-menu') this.shownButton('.hist-btn')?.focus();
+      else if (id === 'tools-menu') this.shownButton('.tools-btn')?.focus();
     }
   }
 
@@ -825,6 +832,7 @@ export class App {
           break;
         }
         if (old.wordWrap !== m.config.wordWrap || old.wrap !== m.config.wrap) this.setWrap(m.config.wrap);
+        else if (old.rowText !== m.config.rowText) this.setRowText(m.config.rowText);
         else if (old.indent !== m.config.indent || old.graphMaxNodes !== m.config.graphMaxNodes) this.activeView.render();
         this.settings?.refresh();
         this.stateChanged();
@@ -902,6 +910,7 @@ export class App {
     this.state = {
       view: old.view || prev?.view || config.defaultView,
       expandMode,
+      rowText: old.rowText ?? prev?.rowText ?? config.rowText,
       query: old.query ?? '',
       caseSensitive: !!old.caseSensitive,
       regex: normSyntax.regex,
@@ -1369,6 +1378,25 @@ export class App {
     document.body.classList.toggle('wrap', this.state.wrap);
     this.renderAll();
     if (reopen) this.settings?.show();
+  }
+
+  /** The view is too narrow for all toolbar buttons (a preview beside the editor). */
+  get narrow(): boolean {
+    const w = this.root.dataset.width;
+    return w === 'tiny' || w === 'mini';
+  }
+
+  /** Collapsed lines show the fields of the record, not its JSON text. `auto`: in a narrow view. */
+  get summaryRows(): boolean {
+    const { rowText, wrap } = this.state;
+    return rowText === 'summary' || (rowText === 'auto' && this.narrow && !wrap);
+  }
+
+  setRowText(mode: RowText): void {
+    this.state.rowText = mode;
+    this.activeView.refresh();
+    this.paintChrome();
+    this.stateChanged();
   }
 
   /** Word wrap for this view (Alt+Z, the toolbar button, or the setting). */
@@ -2208,6 +2236,7 @@ ${closeX()}      </div>
     const view = t('View');
     add(m.isJsonl, { id: 'fields', icon: 'fields', category: view, label: t('Toggle Fields sidebar'), run: () => this.toggleFields() });
     add(s.view === 'formatted' && m.isJsonl, { id: 'mode', icon: 'formatted', category: view, label: s.expandMode === 'focus' ? t('Expand all lines') : t('Focus on the selected lines'), run: () => this.setExpandMode(s.expandMode === 'focus' ? 'all' : 'focus') });
+    add(usable('.sum-btn'), { id: 'summary', icon: 'summary', category: view, label: this.summaryRows ? t('Lines as JSON text') : t('Lines as a summary'), run: press('.sum-btn') });
     add(s.view !== 'graph', { id: 'wrap', icon: 'wrap', category: view, label: t('Toggle Word Wrap'), shortcut: mac ? '⌥Z' : 'Alt+Z', run: () => this.setWrap(!s.wrap) });
     add(usable('.timeline-btn'), { id: 'timeline', icon: 'timeline', category: view, label: t('Toggle timeline'), run: press('.timeline-btn') });
     add(usable('.follow-btn'), { id: 'follow', icon: 'follow', category: view, label: t('Follow the end of the file'), run: press('.follow-btn') });
@@ -2229,7 +2258,7 @@ ${closeX()}      </div>
     this.stateChanged();
   }
 
-  /** The Analyze menu. In a narrow view it also holds the toolbar buttons that do not fit. */
+  /** The Analyze menu. When the toolbar has no room, it also holds the buttons that do not fit, first. */
   private toggleToolsMenu(): void {
     const menu = this.root.querySelector('.tools-menu') as HTMLElement | null;
     if (!menu) return;
@@ -2245,15 +2274,19 @@ ${closeX()}      </div>
       group = x.group;
       return `${head}<button class="menu-item tool-item" role="menuitem" data-tool="${x.id}">${icon(x.icon, 14)}<span class="tool-txt"><span>${esc(x.label)}</span><span class="dim">${esc(x.text)}</span></span></button>`;
     });
-    if (this.root.dataset.width === 'mini' || this.root.dataset.width === 'tiny') {
-      const more = [...this.toolbar.querySelectorAll<HTMLButtonElement>('.tb-fold')].filter((b) => !b.hidden);
-      if (more.length) parts.push(`<div class="menu-head">${esc(t('View'))}</div>`);
-      for (const b of more) {
-        const on = b.getAttribute('aria-pressed') === 'true';
-        parts.push(
-          `<button class="menu-item" role="menuitem" data-proxy="${esc(b.dataset.fold2 ?? '')}">${b.innerHTML}<span>${esc(b.getAttribute('aria-label') ?? '')}</span>${on ? `<span class="menu-on">${icon('check', 12)}</span>` : ''}</button>`,
-        );
-      }
+    // The buttons the layout hides, not those that have no use right now.
+    const off = [...this.toolbar.querySelectorAll<HTMLButtonElement>('[data-fold2]')].filter((b) => !b.closest('[hidden]') && !b.getClientRects().length);
+    if (off.length) {
+      const entry = (b: HTMLButtonElement) => {
+        const on = b.getAttribute('aria-pressed') === 'true' || b.getAttribute('aria-checked') === 'true';
+        const pic = b.querySelector('.ic')?.outerHTML ?? icon(b.dataset.fold2 === 'mode-focus' ? 'focus' : 'formatted');
+        const label = b.getAttribute('aria-label') ?? b.textContent ?? '';
+        return `<button class="menu-item" role="menuitem" data-proxy="${esc(b.dataset.fold2 ?? '')}">${pic}<span>${esc(label)}</span>${on ? `<span class="menu-on">${icon('check', 12)}</span>` : ''}</button>`;
+      };
+      const FILE = ['export', 'open-text', 'palette', 'settings'];
+      const [view, file] = [off.filter((b) => !FILE.includes(b.dataset.fold2 ?? '')), off.filter((b) => FILE.includes(b.dataset.fold2 ?? ''))];
+      if (view.length) parts.unshift(`<div class="menu-head">${esc(t('View'))}</div>`, ...view.map(entry));
+      if (file.length) parts.push(`<div class="menu-head">${esc(t('File'))}</div>`, ...file.map(entry));
     }
     menu.innerHTML = parts.join('');
     menu.hidden = false;
@@ -2269,7 +2302,7 @@ ${closeX()}      </div>
     this.paintChrome();
     this.activeView.refresh();
     if (on) this.fieldsPanel?.focusSearch();
-    else (this.toolbar.querySelector('.fields-btn') as HTMLElement).focus({ preventScroll: true });
+    else this.shownButton('.fields-btn')?.focus({ preventScroll: true });
     this.stateChanged();
   }
 
@@ -2502,8 +2535,9 @@ ${closeX()}      </div>
     if (searchWrap) {
       const hostRect = this.root.getBoundingClientRect();
       const r = searchWrap.getBoundingClientRect();
+      const opts = searchWrap.querySelector('.sopts')?.getBoundingClientRect();
       menu.style.left = `${Math.max(4, r.left - hostRect.left)}px`;
-      menu.style.top = `${Math.max(4, r.bottom - hostRect.top + 3)}px`;
+      menu.style.top = `${Math.max(4, Math.max(r.bottom, opts?.bottom ?? 0) - hostRect.top + 3)}px`;
       menu.style.minWidth = `${Math.min(340, Math.max(220, r.width))}px`;
       menu.style.right = 'auto';
     }
@@ -2896,7 +2930,7 @@ ${closeX()}      </div>
       <label class="menu-opt"><input type="checkbox" data-export-redact${this.redactExports ? ' checked' : ''}> <span>${esc(t('Redact secrets & PII'))}</span></label>`;
     this.onPopoverOpened('export-menu');
     menu.hidden = false;
-    const btn = this.toolbar.querySelector('.export-btn') as HTMLElement | null;
+    const btn = this.shownButton('.export-btn');
     if (btn) this.placeMenuBelow(btn, menu);
     (menu.querySelector('.menu-item') as HTMLElement).focus();
   }
@@ -2911,7 +2945,7 @@ ${closeX()}      </div>
     this.onPopoverOpened('hist-menu');
     this.paintHistoryMenu();
     menu.hidden = false;
-    const btn = this.toolbar.querySelector('.hist-btn') as HTMLElement | null;
+    const btn = this.shownButton('.hist-btn');
     if (btn) this.placeMenuBelow(btn, menu);
     (menu.querySelector('button') as HTMLElement | null)?.focus();
   }
@@ -3028,7 +3062,7 @@ ${closeX()}      </div>
         <aside class="fields" hidden aria-label="${t('Fields')}"></aside>
         <div class="body"></div>
       </div>
-      <div class="status"></div>
+      <div class="status"><div class="status-text"></div></div>
       <div class="editpanel" hidden role="dialog" aria-modal="true" aria-label="${t('Edit record')}">
         <div class="ep-head"><span class="ep-title"></span><span class="ep-err" role="alert"></span>${closeX()}</div>
         <textarea spellcheck="false" aria-label="${t('Record JSON')}"></textarea>
@@ -3099,6 +3133,8 @@ ${closeX()}      </div>
       const tEl = e.target as HTMLElement;
       if (tEl.closest('[data-clear-all-filters]')) this.clearAllActiveFilters();
       else if (tEl.closest('[data-goto-open]')) this.openGotoBox();
+      else if (tEl.closest('.err-chip')) this.nextError();
+      else if (tEl.closest('[data-exit-xform]')) this.exitTransform();
     });
     this.status.addEventListener('keydown', (e) => {
       if ((e.key === 'Enter' || e.key === ' ') && (e.target as HTMLElement).closest('[data-goto-open]')) {
@@ -3213,7 +3249,7 @@ ${closeX()}      </div>
           e.stopPropagation();
           menu.hidden = true;
           this.onPopoverClosed(popId);
-          if (openerSel) (this.toolbar.querySelector(openerSel) as HTMLElement | null)?.focus();
+          if (openerSel) this.shownButton(openerSel)?.focus();
           return;
         }
         if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -3422,21 +3458,40 @@ ${closeX()}      </div>
     this.stateChanged();
   }
 
+  /** Back from the records a query made to those of the file. */
+  private exitTransform(): void {
+    this.transformMode = false;
+    this.state.sqlMode = false;
+    if (isSqlQueryText(this.state.query)) {
+      this.state.query = '';
+      this.setSearchText('');
+    }
+    this.rerunSearch();
+  }
+
+  /** A toolbar button, or the menu button when the narrow toolbar does not show it. */
+  private shownButton(sel: string): HTMLElement | null {
+    const btn = this.toolbar?.querySelector(sel) as HTMLElement | null;
+    if (btn && btn.getClientRects().length) return btn;
+    // The options of the search box show while it has the focus.
+    return this.toolbar?.querySelector(btn?.closest('.search') ? '.search input' : '.tools-btn') as HTMLElement | null;
+  }
+
   private buildToolbar(): void {
     const tb = this.toolbar;
     const mac = navigator.platform.includes('Mac');
     tb.innerHTML = `
-      <button class="icon-btn fields-btn" aria-pressed="false" aria-label="${t('Fields')}" title="${t('Fields: types, top values and filters')}">${icon('fields')}</button>
+      <button class="icon-btn fields-btn" data-fold2="fields" aria-pressed="false" aria-label="${t('Fields')}" title="${t('Fields: types, top values and filters')}">${icon('fields')}</button>
       <div class="seg views" role="tablist" aria-label="${t('View')}">
         ${VIEWS.map((v) => `<button role="tab" class="seg-btn" data-view="${v.id}">${icon(v.id)}<span>${t(v.label)}</span></button>`).join('')}
       </div>
       <div class="seg mode" role="radiogroup" aria-label="${t('JSONL format mode')}">
-        <button role="radio" class="seg-btn sub" data-mode="focus" title="${t('Only the current or selected lines are pretty-printed')}">${t('Focus')}</button>
-        <button role="radio" class="seg-btn sub" data-mode="all" title="${t('All lines are pretty-printed')}">${t('Expand all')}</button>
+        <button role="radio" class="seg-btn sub" data-mode="focus" data-fold2="mode-focus" title="${t('Only the current or selected lines are pretty-printed')}">${t('Focus')}</button>
+        <button role="radio" class="seg-btn sub" data-mode="all" data-fold2="mode-all" title="${t('All lines are pretty-printed')}">${t('Expand all')}</button>
       </div>
       <div class="seg foldall" role="group" aria-label="${t('Fold')}">
-        <button class="seg-btn sub" data-fold="expand" title="${t('Expand every node')}">${t('Expand all')}</button>
-        <button class="seg-btn sub" data-fold="collapse" title="${t('Collapse every node below the root')}">${t('Collapse all')}</button>
+        <button class="seg-btn sub" data-fold="expand" data-fold2="fold-expand" title="${t('Expand every node')}">${t('Expand all')}</button>
+        <button class="seg-btn sub" data-fold="collapse" data-fold2="fold-collapse" title="${t('Collapse every node below the root')}">${t('Collapse all')}</button>
       </div>
       <div class="linesel" role="group" aria-label="${t('Line selector')}">
         <span class="dim">${t('Line')}</span>
@@ -3451,12 +3506,14 @@ ${closeX()}      </div>
         <span class="count dim"></span>
         <button class="icon-btn search-stop" hidden aria-label="${t('Stop the search')}" title="${t('Stop the search')}">${icon('close', 12)}</button>
         <span class="sr search-status" role="status"></span>
+        <span class="sopts">
         <button class="sopt-btn case-btn" aria-label="${t('Match case')}" aria-pressed="false" title="${t('Match case')}">Aa</button>
         <button class="sopt-btn regex-btn" aria-label="${t('Regular expression')}" aria-pressed="false" title="${t('Regular expression')}">.*</button>
         <button class="sopt-btn lit-btn" aria-label="${t('Literal text search (do not parse as jq or JSONPath)')}" aria-pressed="false" title="${t('Literal text search (do not parse as jq or JSONPath)')}">""</button>
         <button class="sopt-btn sql-btn" aria-label="${t('SQL query mode (SELECT ... WHERE ... GROUP BY ...)')}" aria-pressed="false" title="${t('SQL query mode (SELECT ... WHERE ... GROUP BY ...)')}">SQL</button>
         <button class="icon-btn star-btn" hidden aria-label="${t('Save current query')}" aria-pressed="false" title="${t('Save current query')}">${icon('star', 13)}</button>
         <button class="icon-btn hist-btn" aria-haspopup="menu" aria-label="${t('Query history and saved queries')}" title="${t('Query history and saved queries')}">${icon('history', 13)}</button>
+        </span>
         <button class="icon-btn" data-step="-1" aria-label="${t('Previous match')}">${icon('chev-up')}</button>
         <button class="icon-btn" data-step="1" aria-label="${t('Next match')}">${icon('chev-down')}</button>
         <button class="icon-btn filter-btn" aria-label="${t('Show only matching lines')}" aria-pressed="false" title="${t('Show only matching lines')}">${icon('filter')}</button>
@@ -3466,17 +3523,18 @@ ${closeX()}      </div>
         <div class="stats"></div>
         <button class="icon-btn tb-fold timeline-btn" data-fold2="timeline" hidden aria-pressed="false" aria-label="${t('Timeline')}" title="${t('Toggle timeline distribution bar')}">${icon('timeline')}</button>
         <button class="icon-btn tb-fold bm-btn" data-fold2="bm" hidden aria-pressed="false" aria-label="${t('Bookmark')}" title="${t('Show only bookmarked lines')}">${icon('bookmark')}</button>
-        <button class="icon-btn cols-btn" hidden aria-pressed="false" aria-label="${t('Columns')}" title="${t('Show, hide, pin or reorder columns')}">${icon('columns')}</button>
-        <button class="icon-btn compare-btn" aria-label="${t('Compare the two selected lines')}" title="${t('Compare the two selected lines')}">${icon('compare')}</button>
+        <button class="icon-btn cols-btn" data-fold2="cols" hidden aria-pressed="false" aria-label="${t('Columns')}" title="${t('Show, hide, pin or reorder columns')}">${icon('columns')}</button>
+        <button class="icon-btn compare-btn" data-fold2="compare" aria-label="${t('Compare the two selected lines')}" title="${t('Compare the two selected lines')}">${icon('compare')}</button>
+        <button class="icon-btn tb-fold sum-btn" data-fold2="summary" aria-pressed="false" aria-label="${t('Lines as a summary')}" title="${t('Lines as a summary: time, level and message instead of JSON text')}">${icon('summary')}</button>
         <button class="icon-btn tb-fold follow-btn" data-fold2="follow" aria-pressed="false" aria-label="${t('Follow the end of the file')}" title="${t('Follow the end of the file: new lines show at once')}">${icon('follow')}</button>
         <button class="icon-btn tb-fold wrap-btn" data-fold2="wrap" aria-label="${t('Word wrap ({0})', mac ? '⌥Z' : 'Alt+Z')}" title="${t('Word wrap ({0})', mac ? '⌥Z' : 'Alt+Z')}" aria-pressed="false">${icon('wrap')}</button>
         <span class="tb-sep" role="separator" aria-orientation="vertical"></span>
-        <button class="btn tools-btn" aria-haspopup="menu" aria-label="${t('Analyze')}">${icon('charts')}<span class="tools-lbl">${t('Analyze')}</span>${icon('chev-down', 11)}</button>
-        <button class="icon-btn export-btn" aria-haspopup="menu" aria-label="${t('Export rows')}" title="${t('Export rows as JSON Lines, CSV, TSV, JSON, Markdown or SQL')}">${icon('download')}</button>
+        <button class="btn tools-btn" aria-haspopup="menu" aria-label="${t('Analyze')}">${icon('charts')}<span class="tools-lbl">${t('Analyze')}</span>${icon('chev-down', 11)}<span class="tools-more">${icon('more')}</span></button>
+        <button class="icon-btn export-btn" data-fold2="export" aria-haspopup="menu" aria-label="${t('Export rows')}" title="${t('Export rows as JSON Lines, CSV, TSV, JSON, Markdown or SQL')}">${icon('download')}</button>
         <span class="tb-sep" role="separator" aria-orientation="vertical"></span>
         <button class="icon-btn tb-fold open-text" data-fold2="open-text" aria-label="${t('Open as text')}" title="${t('Open as text')}">${icon('file-code')}</button>
         <button class="icon-btn tb-fold palette-btn" data-fold2="palette" aria-label="${t('Command palette & shortcuts')}" title="${t('Command palette & shortcuts (?)')}">${icon('command')}</button>
-        <button class="icon-btn gear-btn" aria-label="${t('Settings')}" title="${t('Settings')}">${icon('gear')}</button>
+        <button class="icon-btn gear-btn" data-fold2="settings" aria-label="${t('Settings')}" title="${t('Settings')}">${icon('gear')}</button>
       </div>`;
 
     this.toolbarResize?.disconnect();
@@ -3485,7 +3543,15 @@ ${closeX()}      </div>
       if (!w) return;
       const width = TOOLBAR_LAYOUTS.find(([, below]) => w < below)?.[0] ?? 'full';
       if (this.root.dataset.width === width) return;
+      const summary = this.root.dataset.width && this.summaryRows;
       this.root.dataset.width = width;
+      // The errors and the state of the scan move to the status bar when the toolbar has no room.
+      const stats = this.root.querySelector('.stats') as HTMLElement;
+      (this.narrow ? this.status : (tb.querySelector('.tb-right') as HTMLElement)).prepend(stats);
+      if (summary !== undefined && summary !== '' && summary !== this.summaryRows && this.views) {
+        this.activeView.refresh();
+        this.paintChrome();
+      }
       // Tabs without a visible label say what they are in a tooltip.
       tb.querySelectorAll<HTMLElement>('[data-view]').forEach((b) => {
         const label = VIEWS.find((v) => v.id === b.dataset.view)?.label ?? '';
@@ -3537,16 +3603,8 @@ ${closeX()}      </div>
       else if (btn.classList.contains('xform-btn')) {
         this.transformMode = !this.transformMode;
         this.rerunSearch();
-      } else if (btn.hasAttribute('data-exit-xform')) {
-        this.transformMode = false;
-        this.state.sqlMode = false;
-        if (isSqlQueryText(this.state.query)) {
-          this.state.query = '';
-          const sin = this.toolbar.querySelector('.search input') as HTMLInputElement | null;
-          if (sin) sin.value = '';
-        }
-        this.rerunSearch();
-      } else if (btn.classList.contains('filter-btn')) {
+      } else if (btn.hasAttribute('data-exit-xform')) this.exitTransform();
+      else if (btn.classList.contains('filter-btn')) {
         this.state.filterOnly = !this.state.filterOnly;
         this.activeView.render();
         this.paintChrome();
@@ -3573,6 +3631,7 @@ ${closeX()}      </div>
       else if (btn.classList.contains('tools-btn')) this.toggleToolsMenu();
       else if (btn.classList.contains('open-text')) this.post({ type: 'openAsText' });
       else if (btn.classList.contains('wrap-btn')) this.setWrap(!this.state.wrap);
+      else if (btn.classList.contains('sum-btn')) this.setRowText(this.summaryRows ? 'raw' : 'summary');
       else if (btn.classList.contains('follow-btn')) this.setFollow(!this.state.follow);
       else if (btn.classList.contains('compare-btn')) this.openCompare();
       else if (btn.classList.contains('export-btn')) this.toggleExportMenu();
@@ -4067,6 +4126,10 @@ ${closeX()}      </div>
     colsBtn.classList.toggle('on', gridView.colPickerOpen || s.grid.hiddenCols.size > 0 || s.grid.pinnedCols.size > 0 || s.grid.promotedCols.length > 0);
     colsBtn.setAttribute('aria-pressed', String(gridView.colPickerOpen));
 
+    const sumBtn = tb.querySelector('.sum-btn') as HTMLButtonElement;
+    sumBtn.hidden = !(s.view === 'formatted' && m.isJsonl && s.expandMode === 'focus');
+    sumBtn.classList.toggle('on', this.summaryRows);
+    sumBtn.setAttribute('aria-pressed', String(this.summaryRows));
     const followBtn = tb.querySelector('.follow-btn') as HTMLButtonElement;
     followBtn.hidden = !m.isJsonl || !!m.items || this.isProjected;
     followBtn.classList.toggle('on', s.follow);
@@ -4131,7 +4194,7 @@ ${closeX()}      </div>
             : canJump
               ? t('Click ▸ to fold · double-click jumps to source')
               : t('Click ▸ to fold');
-    this.status.innerHTML = `<span class="status-main"${gotoJumpAttr}>${esc(parts.join(' · '))}</span>${clearBtn}<span class="spring"></span><span class="dim status-size">${esc([m.isJsonl ? t('{0} lines', m.count.toLocaleString()) : '', formatBytes(m.bytes)].filter(Boolean).join(' · '))}</span><span class="dim status-hint">${esc(hint)}</span>`;
+    (this.status.querySelector('.status-text') as HTMLElement).innerHTML = `<span class="status-main"${gotoJumpAttr}>${esc(parts.join(' · '))}</span>${clearBtn}<span class="spring"></span><span class="dim status-size">${esc([m.isJsonl ? t('{0} lines', m.count.toLocaleString()) : '', formatBytes(m.bytes)].filter(Boolean).join(' · '))}</span><span class="dim status-hint">${esc(hint)}</span>`;
   }
 
   /** Limits that hide data right now. */
@@ -4147,6 +4210,7 @@ ${closeX()}      </div>
     if (!count) return;
     const box = count.parentElement as HTMLElement;
     box.classList.toggle('busy', this.searching);
+    box.classList.toggle('idle', !this.state.query && !this.searching);
     box.style.setProperty('--done', `${this.searching ? this.searchPct : 0}%`);
     (box.querySelector('.search-stop') as HTMLElement).hidden = !this.searching;
     this.paintCountText(count);
@@ -4182,7 +4246,7 @@ ${closeX()}      </div>
 
   private paintStats(): void {
     const m = this.model;
-    const st = this.toolbar.querySelector('.stats') as HTMLElement;
+    const st = this.root.querySelector('.stats') as HTMLElement;
     const bits: string[] = [];
     if (this.isProjected) {
       bits.push(
@@ -4435,6 +4499,7 @@ ${closeX()}      </div>
       uri: this.doc.uri,
       view: s.view,
       expandMode: s.expandMode,
+      rowText: s.rowText,
       wrap: s.wrap,
       active: s.active,
       selected: head(s.selected, MAX_RANGE),

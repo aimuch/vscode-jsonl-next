@@ -8,6 +8,8 @@ const P: Record<string, string> = {
   grid: '<path d="M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path class="ic-2" d="M3 10h18M10 3v18"/>',
   graph:
     '<g transform="rotate(-90 12 12)"><path d="M10 5a2 2 0 1 0 4 0 2 2 0 1 0-4 0M3 19a2 2 0 1 0 4 0 2 2 0 1 0-4 0M17 19a2 2 0 1 0 4 0 2 2 0 1 0-4 0M6.5 17.5 12 13l5.5 4.5"/><path class="ic-2" d="M12 7v6"/></g>',
+  summary: '<path d="M4 6h3M4 12h3M4 18h3"/><path class="ic-2" d="M11 6h9M11 12h9M11 18h6"/>',
+  focus: '<path d="M4 5h16M4 19h16"/><path class="ic-2" d="M6 9h12v6H6z"/>',
   // search & navigation
   search: '<path d="M3 10a7 7 0 1 0 14 0 7 7 0 1 0-14 0"/><path class="ic-2" d="m21 21-6-6"/>',
   'chev-up': '<path d="m6 15 6-6 6 6"/>',

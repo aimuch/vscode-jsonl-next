@@ -112,7 +112,7 @@
       window.postMessage(msg, '*');
     },
     config(over) {
-      return Object.assign({ defaultView: 'formatted', expandMode: 'focus', indent: 2, graphMaxNodes: 1500, syncSelection: true, followActiveEditor: true, theme: 'vscode', wordWrap: 'followEditor', wrap: false, formatDocument: false, expandReminder: true, language: 'auto', lang: 'en', vscodeLanguage: 'en', reports: true }, over || {});
+      return Object.assign({ defaultView: 'formatted', expandMode: 'focus', rowText: 'auto', indent: 2, graphMaxNodes: 1500, syncSelection: true, followActiveEditor: true, theme: 'vscode', wordWrap: 'followEditor', wrap: false, formatDocument: false, expandReminder: true, language: 'auto', lang: 'en', vscodeLanguage: 'en', reports: true }, over || {});
     },
     /** A large file: "init" without text, then the UTF-8 bytes in "chunk" messages (as the host sends them). */
     async loadLarge(file, bytes, opts = {}) {

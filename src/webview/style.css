@@ -2324,21 +2324,21 @@ body.wrap .formatted .rows {
   min-width: 0;
 }
 
-body.wrap .row {
+body.wrap .row:not(.brief) {
   height: auto;
   min-height: var(--rh);
   align-items: flex-start;
   white-space: pre-wrap;
 }
 
-body.wrap .row .code-text {
+body.wrap .row:not(.brief) .code-text {
   flex: 1 1 auto;
   min-width: 0;
   padding-right: 8px;
   overflow-wrap: anywhere;
 }
 
-body.wrap .row.collapsed .code-text {
+body.wrap .row.collapsed:not(.brief) .code-text {
   overflow: visible;
   text-overflow: clip;
 }
@@ -3568,7 +3568,7 @@ body.vscode-high-contrast-light .ac-item.on {
   width: min(600px, calc(100% - 32px));
   max-height: min(480px, 78%);
   padding: 0;
-  gap: 0;
+  gap: 10px;
   overflow: hidden;
   transform: translateX(-50%);
   transform-origin: 50% 0;
@@ -4389,14 +4389,15 @@ div.busy {
 
 /* Below 1440px only the current view keeps its label, and the file size moves to the status bar. */
 #app:not([data-width='full']) .views .seg-btn:not(.on) span,
-#app[data-width='tiny'] .views .seg-btn span,
+#app:is([data-width='mini'], [data-width='tiny']) .views .seg-btn span,
 #app:not([data-width='full']) .stats .st-n,
 #app[data-width='full'] .status-size,
-#app[data-width='mini'] .tb-fold,
-#app[data-width='tiny'] .tb-fold,
-#app[data-width='mini'] .tb-sep,
-#app[data-width='tiny'] .tb-sep,
-#app[data-width='tiny'] .tools-lbl {
+.tools-more,
+#app:is([data-width='compact'], [data-width='mini'], [data-width='tiny']) :is(.tb-fold, .tb-sep, .tools-lbl),
+#app:is([data-width='mini'], [data-width='tiny']) :is(.mode, .foldall, .export-btn, .gear-btn, .cols-btn, .compare-btn),
+#app:is([data-width='mini'], [data-width='tiny']) .tools-btn > .ic,
+#app:is([data-width='mini'], [data-width='tiny']) .linesel > .dim,
+#app[data-width='tiny'] .fields-btn {
   display: none;
 }
 
@@ -4404,32 +4405,155 @@ div.busy {
   flex-shrink: 0;
 }
 
-/* A 440px side view still has the tools beside the view tabs. */
-#app[data-width='tiny'] .toolbar {
-  gap: 6px 5px;
-  padding: 6px 8px;
+/* One row at every width: the search box takes what the buttons leave. */
+#app:is([data-width='compact'], [data-width='mini'], [data-width='tiny']) .toolbar {
+  flex-wrap: nowrap;
 }
 
-#app[data-width='tiny'] .seg-btn,
-#app[data-width='tiny'] .tools-btn {
-  padding: 0 7px;
-}
-
-#app[data-width='compact'] .toolbar > .search,
-#app[data-width='mini'] .toolbar > .search,
-#app[data-width='tiny'] .toolbar > .search {
-  order: 5;
-  flex: 1 1 100%;
+#app:is([data-width='compact'], [data-width='mini'], [data-width='tiny']) .toolbar > .search {
+  position: relative;
+  flex: 1 1 0;
   max-width: none;
   min-width: 0;
 }
 
-/* In a very narrow side view the buttons of the search box go on a second line. */
-#app[data-width='tiny'] .toolbar > .search {
-  flex-wrap: wrap;
-  height: auto;
-  min-height: 30px;
-  padding-block: 2px;
+#app:is([data-width='compact'], [data-width='mini'], [data-width='tiny']) .search input {
+  min-width: 40px;
+}
+
+#app:is([data-width='compact'], [data-width='mini'], [data-width='tiny']) .tb-right {
+  flex-wrap: nowrap;
+}
+
+/* The menu at the end holds every button that is not shown. */
+#app:is([data-width='mini'], [data-width='tiny']) .tools-btn {
+  justify-content: center;
+  width: 28px;
+  padding: 0;
+  border-color: transparent;
+}
+
+#app:is([data-width='mini'], [data-width='tiny']) .tools-more {
+  display: inline-flex;
+}
+
+#app[data-width='tiny'] .toolbar {
+  gap: 6px;
+  padding: 7px 8px;
+}
+
+#app[data-width='tiny'] .seg-btn {
+  padding: 0 7px;
+}
+
+/* The options of the search box: in the box when there is room, otherwise below it while it is used. */
+.sopts {
+  display: contents;
+}
+
+#app:is([data-width='compact'], [data-width='mini'], [data-width='tiny']) .sopts > :not(.on) {
+  display: none;
+}
+
+#app:is([data-width='compact'], [data-width='mini'], [data-width='tiny']) .search:focus-within .sopts {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 14;
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-md);
+}
+
+#app:is([data-width='compact'], [data-width='mini'], [data-width='tiny']) .search:focus-within .sopts > :not([hidden]) {
+  display: inline-flex;
+}
+
+/* Below this width a search and its buttons need a row of their own. */
+@media (max-width: 340px) {
+  #app[data-width='tiny'] .toolbar {
+    flex-wrap: wrap;
+  }
+
+  #app[data-width='tiny'] .toolbar > .search {
+    order: 5;
+    flex-basis: 100%;
+  }
+}
+
+/* Without a search there is nothing to step through or to filter by. */
+#app:is([data-width='mini'], [data-width='tiny']) .search.idle > .icon-btn:not(.on) {
+  display: none;
+}
+
+/* Everything of the status bar that is written again on each change. */
+.status-text {
+  display: contents;
+}
+
+/* A long menu scrolls; its entries keep their height. */
+.menu > * {
+  flex-shrink: 0;
+}
+
+#app:is([data-width='mini'], [data-width='tiny']) .tools-menu .tool-txt > .dim {
+  display: none;
+}
+
+.status > .stats {
+  margin: 0;
+  font-size: inherit;
+}
+
+.status > .stats .chip {
+  height: 18px;
+}
+
+.status > .stats:empty {
+  display: none;
+}
+
+/* ---------- summary lines ---------- */
+
+.brief .code-text {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  font-family: var(--vscode-font-family);
+}
+
+.sm-c {
+  display: inline-block;
+  flex: none;
+  overflow: hidden;
+  color: var(--dim);
+  font-family: var(--mono);
+  text-overflow: ellipsis;
+}
+
+.sm-l.bad {
+  color: var(--err);
+}
+
+.sm-l.warn {
+  color: var(--warn);
+}
+
+.sm-m {
+  color: var(--fg);
+}
+
+.sm-k {
+  color: var(--dim);
+}
+
+.sm-hit {
+  color: var(--dim);
+  font-family: var(--mono);
 }
 
 /* Menus: icon, label, shortcut (shadcn DropdownMenuItem). */

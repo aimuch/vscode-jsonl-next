@@ -3,12 +3,14 @@ import type { RenderReport } from '../../shared/protocol';
 import type { App, View } from '../app';
 import { defer } from '../compute';
 import { resolveAtPathKey } from '../inspect';
-import { childKey, decodeKey, esc, highlightRaw, parseJson, type JVal } from '../json';
+import { childKey, decodeKey, esc, highlightRaw, isObj, parseJson, type JObj, type JVal } from '../json';
 import { icon } from '../icons';
 import { emptyState } from '../ui';
 import { isTextQuery, K_ERROR, K_VALUE, stepIn, type Query } from '../model';
 import { buildLines, countLines, isFolded, lineHtml, lineText, type PLine } from './lines';
 import { syncRows } from './rows';
+import { planSummary, summaryHtml, type SummaryPlan } from '../summary';
+import { detectTimeColumn } from '../timeline';
 
 /** Browsers cap element height near 33.5M px. Above this the scroll space is scaled. */
 const MAX_SCROLL_PX = 30_000_000;
@@ -16,6 +18,9 @@ const RAW_PREVIEW_CHARS = 2000;
 /** With word wrap on, more of a long line is shown (it wraps instead of being cut). */
 const WRAP_PREVIEW_CHARS = 20000;
 const LINE_CACHE = 300;
+/** The fields of the summary lines are chosen from this many records. */
+const PLAN_RECORDS = 100;
+const PLAN_BYTES = 1_000_000;
 const MEASURED_CACHE = 20000;
 const WIDE = /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6]/g;
 
@@ -69,6 +74,8 @@ export class FormattedView implements View {
   private lastWidth = 0;
   private remeasuring = false;
   private readonly resizes: ResizeObserver;
+  /** Summary lines: the fields to show, and the model and number of records they were chosen from. */
+  private plan: { model: unknown; lines: number; plan: SummaryPlan | undefined } | null = null;
 
   constructor(private readonly app: App) {
     this.el = document.createElement('div');
@@ -496,6 +503,7 @@ export class FormattedView implements View {
     const rh = this.app.rh;
     const m = this.app.model;
     if (j === 1 && m.kind(r) === K_ERROR) return rh;
+    if (m.kind(r) !== K_ERROR && !this.isExpanded(r) && this.app.summaryRows) return rh;
     if (m.kind(r) === K_ERROR || !this.isExpanded(r)) {
       // O(1) length estimate: no line is decoded or regex-scanned off screen; on-screen rows are measured.
       return Math.max(1, Math.ceil(Math.min(m.lineSize(r), WRAP_PREVIEW_CHARS) / Math.max(10, this.columns()))) * rh;
@@ -732,7 +740,9 @@ export class FormattedView implements View {
       cls.push('collapsed');
       open = false;
       fold = `<button class="fold closed" data-expand="1" aria-expanded="false" aria-label="${t('Expand')}" title="${t('Expand')}">${icon('chev-right', 12)}</button>`;
-      code = this.rawHtml(r, preview);
+      const brief = app.summaryRows ? this.briefHtml(r, p.value) : undefined;
+      if (brief !== undefined) cls.push('brief');
+      code = brief ?? this.rawHtml(r, preview);
     } else {
       const l = this.linesOf(r)[j];
       if (l) {
@@ -753,6 +763,42 @@ export class FormattedView implements View {
       ? `id="fr-${r}-${j}" role="treeitem" aria-level="${level}"${open === undefined ? '' : ` aria-expanded="${open}"`}${j === 0 && jsonl ? ` aria-posinset="${recIdx + 1}" aria-setsize="${this.recCount}" aria-selected="${s.selected.has(r)}"` : ''}`
       : 'role="none"';
     return `<div class="${cls.join(' ')}" ${aria} data-r="${r}" data-j="${j}" data-row="${rowIdx}"${path ? ` data-p="${esc(path)}"` : ''}><span class="gut">${gutter}</span><span class="fg">${fold}</span><span class="code-text"${indentStyle}>${code}</span>${actions}</div>`;
+  }
+
+  /** The record in one line of its most telling fields. Undefined when it is not an object. */
+  private briefHtml(r: number, v: JVal): string | undefined {
+    if (!isObj(v)) return undefined;
+    const plan = this.summaryPlan();
+    if (!plan) return undefined;
+    const html = summaryHtml(plan, v);
+    const q = this.app.query;
+    if (!isTextQuery(q) || !q.text || (q.regex && !q.re)) return html;
+    // A match in a part that is not shown: the row shows the text around it, so it is clear why the line is here.
+    const probe = document.createElement('template');
+    probe.innerHTML = html;
+    if (findSpans(probe.content.textContent ?? '', q).length) return html;
+    const raw = this.app.model.head(r, WRAP_PREVIEW_CHARS);
+    const hit = findSpans(raw, q)[0];
+    if (!hit) return html;
+    const from = Math.max(0, hit[0] - 24);
+    const to = Math.min(raw.length, Math.max(hit[1], hit[0] + 1) + 24);
+    return `<span class="sm-hit">${from ? '…' : ''}${esc(raw.slice(from, to))}${to < raw.length ? '…' : ''}</span> ${html}`;
+  }
+
+  /** The fields of the summary lines. They are chosen again while the first records still arrive. */
+  private summaryPlan(): SummaryPlan | undefined {
+    const m = this.app.model;
+    const lines = Math.min(m.count, PLAN_RECORDS);
+    if (this.plan && this.plan.model === m && this.plan.lines === lines) return this.plan.plan;
+    const records: JObj[] = [];
+    let bytes = 0;
+    for (let i = 0; i < lines && bytes < PLAN_BYTES; i++) {
+      bytes += m.lineSize(i);
+      const v = m.scanValue(i);
+      if (v !== undefined && isObj(v)) records.push(v);
+    }
+    this.plan = { model: m, lines, plan: planSummary(records, detectTimeColumn(m)) };
+    return this.plan.plan;
   }
 
   /** The start of the raw line, highlighted. Only that part is read from the store. */

@@ -388,6 +388,21 @@
           "default": "focus",
           "description": "%config.jsonl.expandMode%"
         },
+        "jsonlNext.jsonl.rowText": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "summary",
+            "raw"
+          ],
+          "enumDescriptions": [
+            "%config.jsonl.rowText.auto%",
+            "%config.jsonl.rowText.summary%",
+            "%config.jsonl.rowText.raw%"
+          ],
+          "default": "auto",
+          "description": "%config.jsonl.rowText%"
+        },
         "jsonlNext.indent": {
           "type": "integer",
           "minimum": 1,

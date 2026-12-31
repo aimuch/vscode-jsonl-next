@@ -23,6 +23,7 @@ export function readConfig(doc?: vscode.TextDocument): ViewerConfig {
   return {
     defaultView: c.get('defaultView', 'formatted'),
     expandMode: c.get('jsonl.expandMode', 'focus'),
+    rowText: c.get('jsonl.rowText', 'auto'),
     indent: c.get('indent', 2),
     graphMaxNodes: c.get('graph.maxNodes', 1500),
     syncSelection: c.get('syncSelection', true),

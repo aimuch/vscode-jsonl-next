@@ -140,6 +140,7 @@ const SETTING_VALUES: Record<SettingKey, (v: unknown) => boolean> = {
   indent: int(1, 8),
   defaultView: oneOf('formatted', 'grid', 'graph'),
   'jsonl.expandMode': oneOf('focus', 'all'),
+  'jsonl.rowText': oneOf('auto', 'summary', 'raw'),
   'graph.maxNodes': int(50, 20000),
   syncSelection: bool,
   'preview.followActiveEditor': bool,

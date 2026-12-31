@@ -3,6 +3,8 @@ import type { Lang, LanguageSetting } from './i18n';
 
 export type ViewKind = 'formatted' | 'grid' | 'graph';
 export type ExpandMode = 'focus' | 'all';
+/** What a line shows that is not pretty-printed: its fields or its JSON text. `auto`: the fields in a narrow view. */
+export type RowText = 'auto' | 'summary' | 'raw';
 export type JsonPath = (string | number)[];
 /** 'vscode' follows the VS Code color theme; 'system' follows the operating system. */
 export type ThemeMode = 'vscode' | 'light' | 'dark' | 'system';
@@ -22,6 +24,7 @@ export const SETTING_KEYS = [
   'indent',
   'defaultView',
   'jsonl.expandMode',
+  'jsonl.rowText',
   'graph.maxNodes',
   'syncSelection',
   'preview.followActiveEditor',
@@ -34,6 +37,7 @@ export type SettingKey = (typeof SETTING_KEYS)[number];
 export interface ViewerConfig {
   defaultView: ViewKind;
   expandMode: ExpandMode;
+  rowText: RowText;
   indent: number;
   graphMaxNodes: number;
   syncSelection: boolean;

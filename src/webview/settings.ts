@@ -130,6 +130,7 @@ export class SettingsPanel {
       <section class="settings-section"><h3>${t('VIEWS')}</h3>
         ${row(t('Default view'), seg('defaultView', t('Default view'), [['formatted', t('Formatted')], ['grid', t('Grid')], ['graph', t('Graph')]], c.defaultView))}
         ${row(t('JSON Lines'), seg('jsonl.expandMode', t('JSON Lines'), [['focus', t('Focus')], ['all', t('Expand all')]], c.expandMode), t('The mode a new view starts in.'))}
+        ${row(t('Line text'), seg('jsonl.rowText', t('Line text'), [['auto', t('Automatic')], ['summary', t('Summary')], ['raw', t('JSON text')]], c.rowText), t('Automatic: a summary (time, level, message) in a narrow view, the JSON text in a wide one.'))}
         ${row(t('Graph nodes'), `<input class="settings-num" type="number" min="50" max="20000" step="50" data-key="graph.maxNodes" value="${c.graphMaxNodes}" aria-label="${esc(t('Graph node limit'))}">`, t('The graph stops adding nodes after this number.'))}
       </section>
       <section class="settings-section"><h3>${t('TEXT EDITOR')}</h3>
