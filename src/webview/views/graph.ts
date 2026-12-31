@@ -696,11 +696,11 @@ export class GraphView implements View {
     const inspectBtn = `<button class="btn${this.app.canRevealSource ? '' : ' primary'}" data-i="inspect">${icon('inspect', 12)}${esc(t('Inspect value'))}</button>`;
     this.inspector.innerHTML = `
       <div class="insp-head"><span class="insp-title">${t('Node')}</span><span class="dim">${esc(line)}</span><button class="icon-btn insp-close" data-i="close" aria-label="${esc(t('Close'))}">${icon('close', 13)}</button></div>
-      <div class="insp-sec"><span class="insp-label">${t('PATH')}</span>
+      <div class="insp-sec"><span class="insp-label">${t('Path')}</span>
         <div class="insp-path"><span class="mono">${esc(pathToString(n.path))}</span><button class="icon-btn" data-i="copy-path" aria-label="${t('Copy path')}">${icon('copy')}</button></div></div>
-      <div class="insp-sec"><span class="insp-label">${t('TYPE')}</span><span>${esc(type)}</span></div>
+      <div class="insp-sec"><span class="insp-label">${t('Type')}</span><span>${esc(type)}</span></div>
       ${decHtml}
-      <div class="insp-sec spring"><span class="insp-label">${t('VALUE')}</span><pre class="insp-val mono" tabindex="0">${esc(stringifyPretty(v, this.app.config.indent, 20_000))}</pre></div>
+      <div class="insp-sec spring"><span class="insp-label">${t('Value')}</span><pre class="insp-val mono" tabindex="0">${esc(stringifyPretty(v, this.app.config.indent, 20_000))}</pre></div>
       <div class="insp-actions">
         ${revealBtn}
         ${inspectBtn}

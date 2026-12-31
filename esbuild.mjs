@@ -49,7 +49,7 @@ const builds = [
     mainFields: ['module', 'main'],
   },
   {
-    entryPoints: ['test/unit/unit.test.ts', 'test/unit/engine.test.ts', 'test/unit/search.test.ts', 'test/unit/analysis.test.ts', 'test/unit/heatmap.test.ts', 'test/unit/jsonDoc.test.ts', 'test/unit/summary.test.ts'],
+    entryPoints: ['test/unit/unit.test.ts', 'test/unit/engine.test.ts', 'test/unit/search.test.ts', 'test/unit/analysis.test.ts', 'test/unit/heatmap.test.ts', 'test/unit/jsonDoc.test.ts', 'test/unit/summary.test.ts', 'test/unit/style.test.ts'],
     outdir: 'dist-test/unit',
     platform: 'node',
     format: 'cjs',

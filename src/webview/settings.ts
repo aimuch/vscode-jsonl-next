@@ -116,24 +116,24 @@ export class SettingsPanel {
     const alt = navigator.platform.includes('Mac') ? '⌥Z' : 'Alt+Z';
     const indents = [...new Set([2, 4, c.indent])].sort((a, b) => a - b);
     this.content.innerHTML = `
-      <section class="settings-section"><h3>${t('APPEARANCE')}</h3>
+      <section class="settings-section"><h3>${t('Appearance')}</h3>
         ${row(t('Theme'), seg('theme', t('Theme'), [['vscode', t('Follow VS Code')], ['light', t('Light')], ['dark', t('Dark')], ['system', t('Follow system')]], c.theme))}
         ${row(t('Word wrap'), seg('wordWrap', t('Word wrap'), [['followEditor', t('Follow editor')], ['on', t('On')], ['off', t('Off')]], c.wordWrap), t('{0} toggles wrap in the open view.', alt))}
         ${row(t('Indent'), seg('indent', t('Indent'), indents.map((n) => [String(n), t('{0} spaces', n)]), String(c.indent)), t('Used by the views and the record editor.'))}
       </section>
-      <section class="settings-section"><h3>${t('LANGUAGE')}</h3>
+      <section class="settings-section"><h3>${t('Language')}</h3>
         <div class="settings-control">
-          ${seg('language', t('LANGUAGE'), [['auto', t('Follow VS Code (current: {0})', languageName(c.vscodeLanguage))], ['en', 'English'], ['zh-cn', '简体中文']], c.language)}
+          ${seg('language', t('Language'), [['auto', t('Follow VS Code (current: {0})', languageName(c.vscodeLanguage))], ['en', 'English'], ['zh-cn', '简体中文']], c.language)}
           <span class="settings-hint">${esc(t('Right-click menus and the VS Code Settings editor always use the VS Code display language.'))}</span>
         </div>
       </section>
-      <section class="settings-section"><h3>${t('VIEWS')}</h3>
+      <section class="settings-section"><h3>${t('Views')}</h3>
         ${row(t('Default view'), seg('defaultView', t('Default view'), [['formatted', t('Formatted')], ['grid', t('Grid')], ['graph', t('Graph')]], c.defaultView))}
         ${row(t('JSON Lines'), seg('jsonl.expandMode', t('JSON Lines'), [['focus', t('Focus')], ['all', t('Expand all')]], c.expandMode), t('The mode a new view starts in.'))}
         ${row(t('Line text'), seg('jsonl.rowText', t('Line text'), [['auto', t('Automatic')], ['summary', t('Summary')], ['raw', t('JSON text')]], c.rowText), t('Automatic: a summary (time, level, message) in a narrow view, the JSON text in a wide one.'))}
         ${row(t('Graph nodes'), `<input class="settings-num" type="number" min="50" max="20000" step="50" data-key="graph.maxNodes" value="${c.graphMaxNodes}" aria-label="${esc(t('Graph node limit'))}">`, t('The graph stops adding nodes after this number.'))}
       </section>
-      <section class="settings-section"><h3>${t('TEXT EDITOR')}</h3>
+      <section class="settings-section"><h3>${t('Text editor')}</h3>
         ${check('syncSelection', t('Sync the current line with the text editor'), c.syncSelection, t('Moving the cursor expands that line; clicking a line moves the cursor.'))}
         ${check('preview.followActiveEditor', t('The side preview follows the active editor'), c.followActiveEditor, t('It switches to the JSON or JSONL editor that becomes active.'))}
         ${check('formatDocument.enabled', t('Format Document compacts JSONL lines'), c.formatDocument, t('Off: Format Document does not change .jsonl files.'))}

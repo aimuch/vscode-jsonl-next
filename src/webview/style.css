@@ -25,23 +25,24 @@ body {
   --err-bg: color-mix(in srgb, var(--err) 14%, transparent);
   --mono: var(--vscode-editor-font-family, Menlo, Consolas, monospace);
   --mono-size: var(--vscode-editor-font-size, 13px);
-  --ic-cyan: #3ec5ff;
-  --ic-amber: #ffb547;
-  --ic-violet: #b48cff;
-  --ic-mint: #4ec9b0;
-  --ic-blue: #6cb6ff;
-  --ic-coral: #f28b82;
-  --ic-slate: #9ca6b8;
 
   /* ---- Design tokens (v1.1) ----
      Scale and recipes follow shadcn/ui (radius, ring, tabs, menus, command dialog); depth and
      semantic tones follow the Ingot UI "Loopo" system (layered soft shadows, soft status fills).
      Every color is still derived from the --vscode-* theme variables, so all themes keep working. */
-  --r-xs: 4px;
-  --r-sm: 6px;
-  --r-md: 8px;
+  /* Five sizes of text, three of corners, three of controls; space is 2, 4, 6, 8, 10, 12, 16 or 24 px.
+     test/unit/style.test.ts checks this file. */
+  --fs-xs: 10px;
+  --fs-sm: 11px;
+  --fs-md: 12px;
+  --fs-lg: 13px;
+  --fs-xl: 15px;
+  --r-sm: 4px;
+  --r-md: 6px;
   --r-lg: 10px;
-  --r-xl: 12px;
+  --h-sm: 20px;
+  --h-md: 24px;
+  --h-lg: 28px;
   --surface: var(--vscode-editorWidget-background, var(--bg));
   --track: color-mix(in srgb, var(--fg) 6%, var(--bg));
   --seg-on: color-mix(in srgb, var(--fg) 12%, var(--bg));
@@ -62,6 +63,19 @@ body {
   --shadow-lg: 0 18px 40px -12px var(--shadow-c), 0 4px 10px -4px color-mix(in srgb, var(--shadow-c) 55%, transparent);
   --shine: inset 0 1px 0 rgba(255, 255, 255, 0.1);
   --scrim: rgba(0, 0, 0, 0.32);
+  /* What is chosen (a star, a bookmark, a pin), and the bars of data. */
+  --on: color-mix(in srgb, var(--vscode-textLink-foreground, var(--accent)) 82%, var(--fg));
+  /* Text in these colors is mixed with that of the editor until it has a contrast of 4.5:1. */
+  --err-text: color-mix(in srgb, var(--err) 82%, var(--fg));
+  --warn-text: color-mix(in srgb, var(--warn) 50%, var(--fg));
+  --line-number: color-mix(in srgb, var(--vscode-editorLineNumber-foreground) 72%, var(--fg));
+  --data: color-mix(in srgb, var(--vscode-charts-blue, var(--accent)) 72%, var(--bg));
+  --mark: var(--vscode-editor-findMatchHighlightBackground, rgba(234, 92, 0, 0.33));
+  --mark-now: var(--vscode-editor-findMatchBackground, rgba(81, 92, 106, 0.6));
+  --guide: var(--vscode-editorIndentGuide-activeBackground1, var(--vscode-editorIndentGuide-activeBackground, #707070));
+  /* Menus and floating controls let a little of the content through. */
+  --glass: color-mix(in srgb, var(--surface) 82%, transparent);
+  --glass-blur: blur(20px) saturate(1.6);
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --t-fast: 110ms;
@@ -89,6 +103,8 @@ body.vscode-high-contrast-light {
   --shadow-lg: none;
   --shine: none;
   --scrim: transparent;
+  --glass: var(--surface);
+  --glass-blur: none;
 }
 
 body.vscode-dark,
@@ -100,15 +116,8 @@ body.vscode-light {
   color-scheme: light;
   --tok-key: #0451a5;
   --tok-string: #a31515;
-  --tok-number: #098658;
+  --tok-number: #077248;
   --tok-keyword: #0000ff;
-  --ic-cyan: #0369a1;
-  --ic-amber: #b45309;
-  --ic-violet: #6d28d9;
-  --ic-mint: #047857;
-  --ic-blue: #1d4ed8;
-  --ic-coral: #dc2626;
-  --ic-slate: #475569;
 }
 
 body.vscode-high-contrast {
@@ -126,13 +135,6 @@ body.vscode-high-contrast-light {
   --tok-number: #096d48;
   --tok-keyword: #0f4a85;
   --sel: color-mix(in srgb, var(--vscode-focusBorder, #0f4a85) 20%, transparent);
-  --ic-cyan: #0369a1;
-  --ic-amber: #b45309;
-  --ic-violet: #6d28d9;
-  --ic-mint: #047857;
-  --ic-blue: #1d4ed8;
-  --ic-coral: #b91c1c;
-  --ic-slate: #334155;
 }
 
 /* Theme setting "Dark" (VS Code Dark Modern colors). */
@@ -190,13 +192,6 @@ body[data-theme='dark'] {
   --tok-string: #ce9178;
   --tok-number: #b5cea8;
   --tok-keyword: #569cd6;
-  --ic-cyan: #3ec5ff;
-  --ic-amber: #ffb547;
-  --ic-violet: #b48cff;
-  --ic-mint: #4ec9b0;
-  --ic-blue: #6cb6ff;
-  --ic-coral: #f28b82;
-  --ic-slate: #9ca6b8;
   --track: color-mix(in srgb, var(--fg) 6%, var(--bg));
   --seg-on: color-mix(in srgb, var(--fg) 12%, var(--bg));
   --ghost: color-mix(in srgb, var(--fg) 8%, transparent);
@@ -258,15 +253,8 @@ body[data-theme='light'] {
   --vscode-scrollbarSlider-activeBackground: rgba(0, 0, 0, 0.6);
   --tok-key: #0451a5;
   --tok-string: #a31515;
-  --tok-number: #098658;
+  --tok-number: #077248;
   --tok-keyword: #0000ff;
-  --ic-cyan: #0369a1;
-  --ic-amber: #b45309;
-  --ic-violet: #6d28d9;
-  --ic-mint: #047857;
-  --ic-blue: #1d4ed8;
-  --ic-coral: #dc2626;
-  --ic-slate: #475569;
 }
 
 *::-webkit-scrollbar {
@@ -280,7 +268,7 @@ body[data-theme='light'] {
 
 *::-webkit-scrollbar-thumb {
   background: var(--vscode-scrollbarSlider-background, rgba(121, 121, 121, 0.4));
-  border-radius: 5px;
+  border-radius: var(--r-sm);
 }
 
 *::-webkit-scrollbar-thumb:hover {
@@ -362,86 +350,10 @@ button {
   stroke-opacity: var(--ic-2-op, 0.5);
 }
 
-.seg-btn[data-view='formatted'] .ic {
-  color: var(--ic-cyan);
-}
-
-.seg-btn[data-view='grid'] .ic {
-  color: var(--ic-amber);
-}
-
-.seg-btn[data-view='graph'] .ic {
-  color: var(--ic-violet);
-}
-
-.search > .ic {
-  color: var(--ic-blue);
-}
-
-.filter-btn:not(.on) .ic {
-  color: var(--ic-amber);
-}
-
-.xform-btn:not(.on) .ic {
-  color: var(--ic-slate);
-  --ic-2: var(--ic-mint);
-  --ic-2-op: 1;
-}
-
+/* Icons have the color of their control: only what is on, a warning or an error has a color of its own. */
 .star-btn.on .ic {
-  color: var(--ic-amber);
-  fill: var(--ic-amber);
-}
-
-.timeline-btn:not(.on) .ic {
-  color: var(--ic-slate);
-  --ic-2: var(--ic-cyan);
-  --ic-2-op: 1;
-}
-
-.bm-btn:not(.on) .ic {
-  color: var(--ic-amber);
-}
-
-.cols-btn:not(.on) .ic {
-  color: var(--ic-slate);
-  --ic-2: var(--ic-amber);
-  --ic-2-op: 1;
-}
-
-.follow-btn:not(.on) .ic {
-  color: var(--ic-slate);
-  --ic-2: var(--ic-mint);
-  --ic-2-op: 1;
-}
-
-.compare-btn .ic {
-  color: var(--ic-cyan);
-  --ic-2: var(--ic-violet);
-  --ic-2-op: 1;
-}
-
-.export-btn .ic,
-[data-export] .ic {
-  color: var(--ic-cyan);
-}
-
-.wrap-btn:not(.on) .ic {
-  color: var(--ic-slate);
-  --ic-2: var(--ic-amber);
-  --ic-2-op: 1;
-}
-
-.open-text .ic {
-  color: var(--ic-blue);
-  --ic-2: var(--ic-coral);
-  --ic-2-op: 1;
-}
-
-.gear-btn .ic {
-  color: var(--ic-violet);
-  --ic-2: var(--ic-amber);
-  --ic-2-op: 1;
+  color: var(--on);
+  fill: currentColor;
 }
 
 [hidden] {
@@ -455,7 +367,7 @@ button {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  padding: 7px 10px;
+  padding: 6px 10px;
   border-bottom: 1px solid var(--line-soft);
   background: var(--bg);
   flex-shrink: 0;
@@ -470,14 +382,13 @@ button {
   padding: 2px;
   border-radius: var(--r-md);
   background: var(--track);
-  border: 1px solid var(--line-soft);
 }
 
 .seg-btn {
   display: flex;
   align-items: center;
   gap: 6px;
-  height: 24px;
+  height: var(--h-md);
   padding: 0 10px;
   border: 0;
   border-radius: var(--r-sm);
@@ -564,11 +475,11 @@ body.vscode-high-contrast-light .btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 26px;
+  width: var(--h-lg);
+  height: var(--h-lg);
   padding: 0;
   border: 0;
-  border-radius: var(--r-sm);
+  border-radius: var(--r-md);
   background: transparent;
   color: color-mix(in srgb, var(--fg) 82%, transparent);
   cursor: pointer;
@@ -591,7 +502,7 @@ body.vscode-high-contrast-light .btn {
 }
 
 .icon-btn.on .ic {
-  color: var(--vscode-textLink-foreground, var(--accent));
+  color: var(--on);
 }
 
 body.vscode-high-contrast .icon-btn.on,
@@ -604,10 +515,10 @@ body.vscode-high-contrast-light .icon-btn.on {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 26px;
+  height: var(--h-lg);
   padding: 0 10px;
   border: 1px solid var(--vscode-button-border, var(--border));
-  border-radius: var(--r-sm);
+  border-radius: var(--r-md);
   background: var(--vscode-button-secondaryBackground, var(--ctl));
   color: var(--vscode-button-secondaryForeground, var(--fg));
   font-weight: 500;
@@ -644,23 +555,22 @@ kbd,
   height: 17px;
   min-width: 17px;
   padding: 0 4px;
-  border-radius: var(--r-xs);
+  border-radius: var(--r-sm);
   border: 1px solid color-mix(in srgb, currentColor 22%, transparent);
   background: color-mix(in srgb, currentColor 8%, transparent);
   font: inherit;
-  font-size: 10.5px;
+  font-size: var(--fs-sm);
   font-weight: 500;
   line-height: 1;
-  opacity: 0.85;
 }
 
 /* Search = shadcn Input with an inline icon and option toggles. */
 .search {
   display: flex;
   align-items: center;
-  gap: 3px;
-  height: 30px;
-  padding: 0 4px 0 9px;
+  gap: 4px;
+  height: var(--h-lg);
+  padding: 0 4px 0 8px;
   flex: 1 1 360px;
   min-width: 360px;
   max-width: 660px;
@@ -682,7 +592,7 @@ kbd,
 }
 
 .search:focus-within > .ic {
-  color: var(--vscode-textLink-foreground, var(--accent));
+  color: var(--on);
 }
 
 .search input {
@@ -713,30 +623,30 @@ kbd,
 
 .search .count {
   white-space: nowrap;
-  font-size: 11.5px;
+  font-size: var(--fs-sm);
   padding: 0 4px;
   font-variant-numeric: tabular-nums;
 }
 
 .search .icon-btn {
-  width: 24px;
-  height: 24px;
-  border-radius: var(--r-xs);
+  width: var(--h-md);
+  height: var(--h-md);
+  border-radius: var(--r-sm);
 }
 
 .sopt-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 24px;
+  height: var(--h-md);
   min-width: 24px;
   padding: 0 4px;
   border: 0;
-  border-radius: var(--r-xs);
+  border-radius: var(--r-sm);
   background: transparent;
   color: var(--dim);
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: var(--fs-sm);
   font-weight: 600;
   cursor: pointer;
   flex-shrink: 0;
@@ -773,26 +683,26 @@ body.vscode-high-contrast-light .sopt-btn.on {
   display: flex;
   align-items: center;
   gap: 2px;
-  height: 30px;
-  padding: 0 3px 0 9px;
+  height: var(--h-lg);
+  padding: 0 4px 0 8px;
   border-radius: var(--r-md);
   border: 1px solid var(--line-soft);
   background: var(--track);
 }
 
 .linesel .icon-btn {
-  width: 22px;
-  height: 22px;
+  width: var(--h-md);
+  height: var(--h-md);
 }
 
 .line-input {
   width: 56px;
-  height: 22px;
+  height: var(--h-md);
   text-align: center;
   background: var(--vscode-input-background);
   color: var(--vscode-input-foreground);
   border: 1px solid var(--vscode-input-border, var(--border));
-  border-radius: var(--r-xs);
+  border-radius: var(--r-sm);
   font: inherit;
   font-variant-numeric: tabular-nums;
   outline: none;
@@ -811,7 +721,7 @@ body.vscode-high-contrast-light .sopt-btn.on {
   align-items: center;
   gap: 6px;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: var(--fs-md);
   margin-right: 4px;
 }
 
@@ -820,35 +730,35 @@ body.vscode-high-contrast-light .sopt-btn.on {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 20px;
-  padding: 0 7px;
-  border-radius: var(--r-sm);
+  height: var(--h-sm);
+  padding: 0 8px;
+  border-radius: var(--r-md);
   border: 1px solid var(--line-soft);
   background: var(--track);
   color: color-mix(in srgb, var(--fg) 85%, transparent);
-  font-size: 11px;
+  font-size: var(--fs-sm);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
 
 .badge.bad {
   background: var(--err-bg);
-  color: var(--err);
+  color: var(--err-text);
   border-color: color-mix(in srgb, var(--err) 40%, transparent);
 }
 
 .chip {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  height: 22px;
-  padding: 0 9px;
+  gap: 6px;
+  height: var(--h-md);
+  padding: 0 8px;
   border-radius: 999px;
   cursor: pointer;
   border: 1px solid color-mix(in srgb, var(--vscode-inputValidation-errorBorder, var(--err)) 55%, transparent);
   background: var(--err-bg);
-  color: var(--err);
-  font-size: 11.5px;
+  color: var(--err-text);
+  font-size: var(--fs-sm);
   font-weight: 500;
   transition:
     background-color var(--t-fast) var(--ease),
@@ -864,7 +774,7 @@ body.vscode-high-contrast-light .sopt-btn.on {
   border-color: color-mix(in srgb, var(--accent) 55%, transparent);
   background: var(--primary-soft);
   color: var(--fg);
-  font-size: 11px;
+  font-size: var(--fs-sm);
 }
 
 .chip.proj-chip:hover,
@@ -887,7 +797,7 @@ body.vscode-high-contrast-light .sopt-btn.on {
   gap: 10px;
   margin: 8px 10px 0;
   padding: 6px 6px 6px 12px;
-  font-size: 12px;
+  font-size: var(--fs-md);
   background: var(--info-soft);
   color: var(--fg);
   border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--border));
@@ -922,9 +832,9 @@ body.vscode-high-contrast-light .sopt-btn.on {
   display: flex;
   gap: 10px;
   align-items: center;
-  height: 24px;
+  height: var(--h-md);
   padding: 0 10px;
-  font-size: 11.5px;
+  font-size: var(--fs-sm);
   color: color-mix(in srgb, var(--fg) 88%, transparent);
   border-top: 1px solid var(--line-soft);
   background: var(--chrome);
@@ -956,12 +866,12 @@ body.vscode-high-contrast-light .sopt-btn.on {
 .status-act {
   flex-shrink: 0;
   padding: 0 8px;
-  height: 18px;
+  height: var(--h-sm);
   border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
   border-radius: 999px;
   background: var(--primary-soft);
   color: var(--fg);
-  font-size: 11px;
+  font-size: var(--fs-sm);
   font-weight: 500;
   cursor: pointer;
   transition: background-color var(--t-fast) var(--ease);
@@ -1027,13 +937,13 @@ body.vscode-high-contrast-light .sopt-btn.on {
   color: var(--tok-punct);
 }
 .tx {
-  color: var(--err);
+  color: var(--err-text);
 }
 
 mark {
-  background: var(--vscode-editor-findMatchHighlightBackground, rgba(234, 92, 0, 0.33));
+  background: var(--mark);
   color: inherit;
-  border-radius: 2px;
+  border-radius: var(--r-sm);
 }
 
 /* ---------- formatted ---------- */
@@ -1119,7 +1029,7 @@ body.vscode-high-contrast-light .row.act.last {
 }
 
 .row.hit {
-  background-image: linear-gradient(var(--vscode-editor-findMatchBackground, rgba(81, 92, 106, 0.6)), var(--vscode-editor-findMatchBackground, rgba(81, 92, 106, 0.6)));
+  background-image: linear-gradient(var(--mark-now), var(--mark-now));
 }
 
 .gut {
@@ -1130,7 +1040,7 @@ body.vscode-high-contrast-light .row.act.last {
   flex-shrink: 0;
   padding-right: 6px;
   text-align: right;
-  color: var(--vscode-editorLineNumber-foreground);
+  color: var(--line-number);
   background: inherit;
   user-select: none;
 }
@@ -1153,7 +1063,7 @@ body.vscode-high-contrast-light .row.act.last {
   color: inherit;
   font: inherit;
   cursor: pointer;
-  border-radius: var(--r-xs);
+  border-radius: var(--r-sm);
   transition:
     background-color var(--t-fast) var(--ease),
     color var(--t-fast) var(--ease),
@@ -1175,7 +1085,7 @@ body.vscode-high-contrast-light .row.act.last {
 
 .mark-err {
   display: inline-flex;
-  color: var(--err);
+  color: var(--err-text);
 }
 
 .code-text {
@@ -1188,9 +1098,9 @@ body.vscode-high-contrast-light .row.act.last {
 }
 
 .err-msg {
-  color: var(--err);
+  color: var(--err-text);
   font-family: var(--vscode-font-family);
-  font-size: 12px;
+  font-size: var(--fs-md);
 }
 
 .trunc {
@@ -1200,8 +1110,8 @@ body.vscode-high-contrast-light .row.act.last {
 
 .row.bookmarked.first .gut::before {
   content: '★ ';
-  color: var(--ic-amber);
-  font-size: 10px;
+  color: var(--on);
+  font-size: var(--fs-xs);
 }
 
 body.vscode-high-contrast .row:hover,
@@ -1221,11 +1131,11 @@ body.vscode-high-contrast-light .row.err {
   margin: 0 2px;
   padding: 0 6px;
   border: 1px solid var(--line-soft);
-  border-radius: var(--r-xs);
+  border-radius: var(--r-sm);
   background: var(--track);
   color: var(--dim);
   font-family: var(--vscode-font-family);
-  font-size: 11px;
+  font-size: var(--fs-sm);
   font-weight: 500;
   line-height: 15px;
   cursor: pointer;
@@ -1242,15 +1152,7 @@ body.vscode-high-contrast-light .row.err {
   background: var(--ghost-strong);
 }
 
-.pill.unpack-btn {
-  color: var(--ic-cyan);
-  border-color: color-mix(in srgb, var(--ic-cyan) 40%, var(--border));
-}
 
-.pill.ml-btn {
-  color: var(--ic-amber);
-  border-color: color-mix(in srgb, var(--ic-amber) 40%, var(--border));
-}
 
 .pill.on {
   background: var(--primary-soft);
@@ -1268,7 +1170,7 @@ body.vscode-high-contrast-light .row.err {
   right: 6px;
   margin-left: auto;
   display: none;
-  gap: 3px;
+  gap: 4px;
   padding-left: 8px;
   font-family: var(--vscode-font-family);
   user-select: none;
@@ -1285,12 +1187,12 @@ body.vscode-high-contrast-light .row.err {
   align-items: center;
   gap: 4px;
   height: calc(var(--rh) - 3px);
-  padding: 0 7px;
+  padding: 0 8px;
   border: 1px solid var(--line-soft);
-  border-radius: var(--r-sm);
+  border-radius: var(--r-md);
   background: var(--surface);
   box-shadow: var(--shadow-xs);
-  font-size: 11px;
+  font-size: var(--fs-sm);
   font-weight: 500;
   line-height: 1;
   cursor: pointer;
@@ -1321,9 +1223,9 @@ body.vscode-high-contrast-light .row.err {
   flex-direction: column;
   gap: 10px;
   max-height: calc(100% - 48px);
-  padding: 12px 14px;
+  padding: 12px 12px;
   border: 1px solid var(--border);
-  border-radius: var(--r-xl);
+  border-radius: var(--r-lg);
   background: var(--surface);
   box-shadow: var(--shadow-lg), var(--shine);
   animation: bj-sheet-in var(--t-slow) var(--ease-out);
@@ -1350,14 +1252,13 @@ body.vscode-high-contrast-light .modal-panel {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 13px;
+  font-size: var(--fs-lg);
   font-weight: 600;
-  letter-spacing: -0.005em;
 }
 
 .ep-err {
-  color: var(--err);
-  font-size: 12px;
+  color: var(--err-text);
+  font-size: var(--fs-md);
 }
 
 .editpanel textarea,
@@ -1396,7 +1297,7 @@ body.vscode-high-contrast-light .modal-panel {
 }
 
 .ep-hint {
-  font-size: 12px;
+  font-size: var(--fs-md);
   color: var(--dim);
 }
 
@@ -1420,7 +1321,7 @@ body.vscode-high-contrast-light .modal-panel {
   border-bottom: 1px solid var(--border);
   box-shadow: 0 1px 0 var(--line-soft), var(--shadow-xs);
   font-family: var(--vscode-font-family);
-  font-size: 12px;
+  font-size: var(--fs-md);
   font-weight: 600;
   color: color-mix(in srgb, var(--fg) 88%, transparent);
 }
@@ -1431,7 +1332,7 @@ body.vscode-high-contrast-light .modal-panel {
   display: flex;
   align-items: center;
   gap: 4px;
-  height: 28px;
+  height: var(--h-lg);
   padding: 0 8px;
   border-right: 1px solid var(--border);
   cursor: pointer;
@@ -1468,7 +1369,7 @@ body.vscode-high-contrast-light .modal-panel {
 
 .pin-mark {
   display: inline-flex;
-  color: var(--ic-amber);
+  color: var(--on);
   flex-shrink: 0;
 }
 
@@ -1479,7 +1380,7 @@ body.vscode-high-contrast-light .modal-panel {
 }
 
 .gh.filtered .gh-l {
-  color: var(--vscode-textLink-foreground, var(--accent));
+  color: var(--on);
 }
 
 /* Filter button in a header: shown on hover, and always while the column is filtered. */
@@ -1488,13 +1389,13 @@ body.vscode-high-contrast-light .modal-panel {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 20px;
-  height: 20px;
+  width: var(--h-sm);
+  height: var(--h-sm);
   margin-left: auto;
   margin-right: -2px;
   padding: 0;
   border: 0;
-  border-radius: var(--r-xs);
+  border-radius: var(--r-sm);
   background: transparent;
   color: var(--dim);
   cursor: pointer;
@@ -1519,7 +1420,7 @@ body.vscode-high-contrast-light .modal-panel {
 
 .gh-f.on {
   background: var(--primary-soft);
-  color: var(--vscode-textLink-foreground, var(--fg));
+  color: var(--on);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent);
 }
 
@@ -1540,7 +1441,7 @@ body.vscode-high-contrast-light .modal-panel {
   color: var(--fg);
   box-shadow: var(--shadow-md), var(--shine);
   font-family: var(--vscode-font-family);
-  font-size: 12px;
+  font-size: var(--fs-md);
   animation: bj-pop-in var(--t) var(--ease-out);
   transform-origin: top center;
 }
@@ -1564,14 +1465,14 @@ body.vscode-high-contrast-light .modal-panel {
 .gf-range input {
   flex: 1 1 0;
   min-width: 0;
-  height: 24px;
+  height: var(--h-md);
   padding: 0 6px;
   background: var(--vscode-input-background);
   color: var(--vscode-input-foreground);
   border: 1px solid var(--vscode-input-border, var(--border));
-  border-radius: var(--r-sm);
+  border-radius: var(--r-md);
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: var(--fs-sm);
   outline: none;
   transition:
     border-color var(--t) var(--ease),
@@ -1588,7 +1489,7 @@ body.vscode-high-contrast-light .modal-panel {
   align-items: flex-end;
   gap: 2px;
   height: 28px;
-  margin-top: 5px;
+  margin-top: 6px;
   padding: 2px 2px 0;
   border-bottom: 1px solid var(--border);
 }
@@ -1596,8 +1497,8 @@ body.vscode-high-contrast-light .modal-panel {
 .gf-hbar {
   flex: 1 1 0;
   min-width: 4px;
-  background: linear-gradient(180deg, var(--ic-cyan), color-mix(in srgb, var(--ic-cyan) 55%, transparent));
-  border-radius: 3px 3px 1px 1px;
+  background: var(--data);
+  border-radius: var(--r-sm);
   transition: opacity var(--t-fast) var(--ease);
 }
 
@@ -1610,7 +1511,7 @@ body.vscode-high-contrast-light .modal-panel {
   align-items: center;
   gap: 2px;
   padding: 2px 6px;
-  border-radius: var(--r-sm);
+  border-radius: var(--r-md);
 }
 
 .cp-row:hover {
@@ -1631,8 +1532,8 @@ body.vscode-high-contrast-light .modal-panel {
 }
 
 .cp-act {
-  width: 20px;
-  height: 20px;
+  width: var(--h-sm);
+  height: var(--h-sm);
 }
 
 .gf-title {
@@ -1654,7 +1555,7 @@ body.vscode-high-contrast-light .modal-panel {
   flex: 1 1 0;
   justify-content: center;
   gap: 4px;
-  height: 24px;
+  height: var(--h-md);
   padding: 0 6px;
 }
 
@@ -1662,14 +1563,14 @@ body.vscode-high-contrast-light .modal-panel {
   flex: 0 0 auto;
   min-width: 0;
   max-width: none;
-  height: 26px;
+  height: var(--h-lg);
 }
 
 .gf-list {
   flex: 1 1 auto;
   min-height: 60px;
   overflow: auto;
-  padding: 3px;
+  padding: 4px;
   border: 1px solid var(--line-soft);
   border-radius: var(--r-md);
   background: var(--bg);
@@ -1679,8 +1580,8 @@ body.vscode-high-contrast-light .modal-panel {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 3px 7px;
-  border-radius: var(--r-xs);
+  padding: 4px 8px;
+  border-radius: var(--r-sm);
   cursor: pointer;
   white-space: nowrap;
 }
@@ -1695,7 +1596,7 @@ body.vscode-high-contrast-light .modal-panel {
 }
 
 .gf-all {
-  padding-left: 9px;
+  padding-left: 8px;
   font-weight: 600;
 }
 
@@ -1729,7 +1630,7 @@ body.vscode-high-contrast-light .modal-panel {
 }
 
 .gf-foot .btn {
-  height: 24px;
+  height: var(--h-md);
 }
 
 .empty-note .gf-clear-all {
@@ -1754,7 +1655,7 @@ body.vscode-high-contrast-light .modal-panel {
   bottom: 6px;
   left: 3px;
   width: 1px;
-  border-radius: 1px;
+  border-radius: var(--r-sm);
   background: transparent;
   transition: background-color var(--t-fast) var(--ease), top var(--t-fast) var(--ease), bottom var(--t-fast) var(--ease);
 }
@@ -1865,13 +1766,13 @@ body.vscode-high-contrast-light .grow.err > .gcells {
 
 .grow.bookmarked .gc.num::before {
   content: '★ ';
-  color: var(--ic-amber);
-  font-size: 10px;
+  color: var(--on);
+  font-size: var(--fs-xs);
 }
 
 .gc.num {
   justify-content: flex-end;
-  color: var(--vscode-editorLineNumber-foreground);
+  color: var(--line-number);
 }
 
 .gc.right .gc-t {
@@ -1885,24 +1786,24 @@ body.vscode-high-contrast-light .grow.err > .gcells {
 .err-cell {
   flex: 1 1 auto;
   gap: 6px;
-  color: var(--err);
+  color: var(--err-text);
   font-family: var(--vscode-font-family);
-  font-size: 12px;
+  font-size: var(--fs-md);
   border-right: 0;
 }
 
 .vchip {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
   height: calc(var(--rh) - 3px);
-  padding: 0 7px;
+  padding: 0 8px;
   border: 1px solid var(--line-soft);
-  border-radius: var(--r-sm);
+  border-radius: var(--r-md);
   background: var(--track);
   color: var(--tok-key);
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--fs-md);
   cursor: pointer;
   transition:
     background-color var(--t-fast) var(--ease),
@@ -1942,7 +1843,7 @@ body.vscode-high-contrast-light .grow.err > .gcells {
   gap: 10px;
   align-items: baseline;
   margin-bottom: 4px;
-  font-size: 12px;
+  font-size: var(--fs-md);
 }
 
 .ng {
@@ -1952,7 +1853,7 @@ body.vscode-high-contrast-light .grow.err > .gcells {
   border-radius: var(--r-md);
   overflow: hidden;
   background: var(--bg);
-  font-size: 12px;
+  font-size: var(--fs-md);
   box-shadow: var(--shadow-xs);
 }
 
@@ -1961,7 +1862,7 @@ body.vscode-high-contrast-light .grow.err > .gcells {
   border: 0;
   border-right: 1px solid var(--line-soft);
   border-bottom: 1px solid var(--line-soft);
-  padding: 3px 8px;
+  padding: 4px 8px;
   text-align: left;
   vertical-align: top;
   white-space: nowrap;
@@ -1993,7 +1894,7 @@ body.vscode-high-contrast-light .grow.err > .gcells {
 }
 
 .more {
-  font-size: 12px;
+  font-size: var(--fs-md);
   padding: 2px 0;
 }
 
@@ -2026,7 +1927,7 @@ body.vscode-high-contrast-light .grow.err > .gcells {
 
 .gsvg text {
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--fs-md);
   fill: var(--fg);
 }
 
@@ -2101,7 +2002,7 @@ body.vscode-high-contrast-light .gn.sel {
 }
 
 .gn.hitnode .gn-bg {
-  stroke: var(--vscode-editor-findMatchBorder, #e2a23b);
+  stroke: var(--vscode-editor-findMatchBorder, var(--warn));
 }
 
 .gsep {
@@ -2110,12 +2011,12 @@ body.vscode-high-contrast-light .gn.sel {
 }
 
 .ghit {
-  fill: var(--vscode-editor-findMatchHighlightBackground, rgba(234, 92, 0, 0.33));
+  fill: var(--mark);
 }
 
 .ge {
   fill: none;
-  stroke: var(--vscode-editorIndentGuide-activeBackground1, var(--vscode-editorIndentGuide-activeBackground, #707070));
+  stroke: var(--guide);
   stroke-width: 1.5;
 }
 
@@ -2125,7 +2026,7 @@ body.vscode-high-contrast-light .gn.sel {
 }
 
 .gdot {
-  fill: var(--vscode-editorIndentGuide-activeBackground1, var(--vscode-editorIndentGuide-activeBackground, #707070));
+  fill: var(--guide);
 }
 
 .gdot.on {
@@ -2156,7 +2057,7 @@ body.vscode-high-contrast-light .gn.sel {
   max-width: 80%;
   padding: 6px 12px;
   border-radius: 999px;
-  font-size: 12px;
+  font-size: var(--fs-md);
   background: color-mix(in srgb, var(--warn) 12%, var(--surface));
   border: 1px solid color-mix(in srgb, var(--warn) 55%, var(--border));
   box-shadow: var(--shadow-sm);
@@ -2170,18 +2071,18 @@ body.vscode-high-contrast-light .gn.sel {
   display: flex;
   align-items: center;
   gap: 2px;
-  padding: 3px;
+  padding: 4px;
   border: 1px solid var(--border);
   border-radius: var(--r-lg);
-  background: color-mix(in srgb, var(--surface) 86%, transparent);
-  backdrop-filter: blur(10px) saturate(1.2);
+  background: var(--glass);
+  backdrop-filter: var(--glass-blur);
   box-shadow: var(--shadow-md);
 }
 
 .zlabel {
   min-width: 44px;
   text-align: center;
-  font-size: 11.5px;
+  font-size: var(--fs-sm);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
@@ -2191,8 +2092,8 @@ body.vscode-high-contrast-light .gn.sel {
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding: 14px 14px;
+  gap: 12px;
+  padding: 12px 12px;
   border-left: 1px solid var(--line-soft);
   background: var(--chrome);
   overflow: hidden;
@@ -2212,15 +2113,15 @@ body.vscode-high-contrast-light .gn.sel {
 .insp-dec {
   padding: 6px 8px;
   border: 1px solid var(--line-soft);
-  border-radius: var(--r-sm);
+  border-radius: var(--r-md);
   background: var(--bg);
-  font-size: 11px;
+  font-size: var(--fs-sm);
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
 
 .insp-title {
-  font-size: 13px;
+  font-size: var(--fs-lg);
   font-weight: 600;
 }
 
@@ -2236,10 +2137,8 @@ body.vscode-high-contrast-light .gn.sel {
 }
 
 .insp-label {
-  font-size: 10.5px;
+  font-size: var(--fs-sm);
   font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
   color: var(--dim);
 }
 
@@ -2247,11 +2146,11 @@ body.vscode-high-contrast-light .gn.sel {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 3px 4px 3px 8px;
+  padding: 4px 4px 4px 8px;
   border: 1px solid var(--line-soft);
-  border-radius: var(--r-sm);
+  border-radius: var(--r-md);
   background: var(--bg);
-  font-size: 12px;
+  font-size: var(--fs-md);
   word-break: break-all;
 }
 
@@ -2267,7 +2166,7 @@ body.vscode-high-contrast-light .gn.sel {
   border: 1px solid var(--line-soft);
   border-radius: var(--r-md);
   background: var(--bg);
-  font-size: 12px;
+  font-size: var(--fs-md);
   line-height: 18px;
 }
 
@@ -2303,7 +2202,7 @@ body.vscode-high-contrast-light .gn.sel {
     width: auto;
     max-height: 55%;
     border: 1px solid var(--border);
-    border-radius: var(--r-xl);
+    border-radius: var(--r-lg);
     box-shadow: var(--shadow-lg);
     animation: bj-sheet-in var(--t-slow) var(--ease-out);
   }
@@ -2354,7 +2253,7 @@ body.wrap .row .acts {
   top: 1px;
   right: 6px;
   padding: 0 2px 0 6px;
-  border-radius: var(--r-sm);
+  border-radius: var(--r-md);
   background: var(--surface);
 }
 
@@ -2365,8 +2264,8 @@ body.wrap .grid .gcells {
 
 body.wrap .grid .gc {
   align-items: flex-start;
-  padding-top: 3px;
-  padding-bottom: 3px;
+  padding-top: 4px;
+  padding-bottom: 4px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   text-overflow: clip;
@@ -2404,7 +2303,7 @@ body.wrap .insp-val {
   border-left: 1px solid var(--border);
   box-shadow: -18px 0 40px -12px var(--shadow-c);
   font-family: var(--vscode-font-family, system-ui, sans-serif);
-  font-size: 13px;
+  font-size: var(--fs-lg);
   line-height: 1.4;
   transform: translateX(calc(100% + 32px));
   visibility: hidden;
@@ -2422,22 +2321,21 @@ body.wrap .insp-val {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 12px 14px 12px 20px;
+  padding: 12px 12px 12px 16px;
   border-bottom: 1px solid var(--border);
 }
 
 .settings-head h2 {
   margin: 0;
-  font-size: 15px;
+  font-size: var(--fs-xl);
   font-weight: 600;
-  letter-spacing: -0.01em;
   line-height: 28px;
 }
 
 .settings-head .settings-close {
   margin-left: auto;
-  width: 28px;
-  height: 28px;
+  width: var(--h-lg);
+  height: var(--h-lg);
 }
 
 .settings-content {
@@ -2445,8 +2343,8 @@ body.wrap .insp-val {
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding: 16px 16px 20px;
+  gap: 12px;
+  padding: 16px 16px 16px;
   overflow-y: auto;
 }
 
@@ -2454,10 +2352,10 @@ body.wrap .insp-val {
 .settings-section {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding: 14px 16px 16px;
+  gap: 12px;
+  padding: 12px 16px 16px;
   border: 1px solid var(--line-soft);
-  border-radius: var(--r-xl);
+  border-radius: var(--r-lg);
   background: color-mix(in srgb, var(--bg) 55%, transparent);
   box-shadow: var(--shadow-xs);
 }
@@ -2465,10 +2363,8 @@ body.wrap .insp-val {
 .settings-section h3 {
   margin: 0;
   color: var(--dim);
-  font-size: 10.5px;
+  font-size: var(--fs-sm);
   font-weight: 600;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
 }
 
 .settings-row {
@@ -2481,7 +2377,7 @@ body.wrap .insp-val {
 .settings-label {
   width: 104px;
   flex-shrink: 0;
-  padding-top: 5px;
+  padding-top: 6px;
   font-weight: 600;
 }
 
@@ -2498,23 +2394,23 @@ body.wrap .insp-val {
 }
 
 .settings-seg .seg-btn {
-  height: 26px;
+  height: var(--h-lg);
   padding: 0 12px;
 }
 
 .settings-hint {
   color: var(--dim);
-  font-size: 12px;
+  font-size: var(--fs-md);
 }
 
 .settings-num {
   width: 110px;
-  height: 28px;
+  height: var(--h-lg);
   padding: 0 8px;
   background: var(--vscode-input-background);
   color: var(--vscode-input-foreground);
   border: 1px solid var(--vscode-input-border, var(--border));
-  border-radius: var(--r-sm);
+  border-radius: var(--r-md);
   font: inherit;
   box-shadow: var(--shadow-xs);
   transition:
@@ -2536,7 +2432,7 @@ body.wrap .insp-val {
 }
 
 .settings-check input {
-  margin: 1px 0 0;
+  margin: 2px 0 0;
   flex-shrink: 0;
 }
 
@@ -2555,13 +2451,13 @@ body.wrap .insp-val {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 12px 20px;
+  padding: 12px 16px;
   border-top: 1px solid var(--border);
-  font-size: 12px;
+  font-size: var(--fs-md);
 }
 
 .settings-link {
-  color: var(--vscode-textLink-foreground, var(--accent));
+  color: var(--on);
   text-decoration: none;
 }
 
@@ -2577,7 +2473,7 @@ body.wrap .insp-val {
   box-sizing: border-box;
   padding: 0 6px;
   border: 1px solid var(--accent);
-  border-radius: var(--r-xs);
+  border-radius: var(--r-sm);
   box-shadow: 0 0 0 3px var(--ring), var(--shadow-md);
   background: var(--ctl);
   color: var(--fg);
@@ -2604,7 +2500,8 @@ body.wrap .insp-val {
   padding: 4px;
   border: 1px solid var(--border);
   border-radius: var(--r-lg);
-  background: var(--surface);
+  background: var(--glass);
+  backdrop-filter: var(--glass-blur);
   box-shadow: var(--shadow-md), var(--shine);
   animation: bj-pop-in var(--t) var(--ease-out);
   transform-origin: top right;
@@ -2617,11 +2514,9 @@ body.wrap .insp-val {
 }
 
 .menu-head {
-  padding: 7px 8px 3px;
-  font-size: 10.5px;
+  padding: 8px 8px 4px;
+  font-size: var(--fs-sm);
   font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
   color: var(--dim);
 }
 
@@ -2649,10 +2544,10 @@ body.wrap .insp-val {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 28px;
+  min-height: var(--h-lg);
   padding: 4px 8px;
   border: 0;
-  border-radius: var(--r-sm);
+  border-radius: var(--r-md);
   background: transparent;
   color: var(--fg);
   font: inherit;
@@ -2691,12 +2586,12 @@ body.vscode-high-contrast-light .menu-item:focus-visible {
 .cmp {
   width: 100%;
   border-collapse: collapse;
-  font-size: 12px;
+  font-size: var(--fs-md);
 }
 
 .cmp th,
 .cmp td {
-  padding: 5px 10px;
+  padding: 6px 10px;
   border-bottom: 1px solid var(--line-soft);
   text-align: left;
   vertical-align: top;
@@ -2709,9 +2604,8 @@ body.vscode-high-contrast-light .menu-item:focus-visible {
   z-index: 1;
   background: var(--surface);
   color: var(--dim);
-  font-size: 11px;
+  font-size: var(--fs-sm);
   font-weight: 600;
-  letter-spacing: 0.03em;
   box-shadow: inset 0 -1px 0 var(--border);
 }
 
@@ -2719,17 +2613,17 @@ body.vscode-high-contrast-light .menu-item:focus-visible {
 .cmp-removed td:nth-child(2),
 .cmp-changed td:nth-child(2),
 .cmp-changed td:nth-child(3) {
-  background: var(--vscode-diffEditor-insertedTextBackground, rgba(155, 185, 85, 0.2));
+  background: var(--vscode-diffEditor-insertedTextBackground, color-mix(in srgb, var(--ok) 20%, transparent));
 }
 
 .cmp-removed td:nth-child(2),
 .cmp-changed td:nth-child(2) {
-  background: var(--vscode-diffEditor-removedTextBackground, rgba(255, 0, 0, 0.2));
+  background: var(--vscode-diffEditor-removedTextBackground, color-mix(in srgb, var(--err) 20%, transparent));
 }
 
 .gf-stats {
   padding: 2px 4px 6px;
-  font-size: 11px;
+  font-size: var(--fs-sm);
   line-height: 1.5;
 }
 
@@ -2741,8 +2635,8 @@ body.vscode-high-contrast-light .menu-item:focus-visible {
   height: 120px;
   border: 1px solid var(--border);
   border-radius: var(--r-lg);
-  background: color-mix(in srgb, var(--surface) 86%, transparent);
-  backdrop-filter: blur(10px) saturate(1.2);
+  background: var(--glass);
+  backdrop-filter: var(--glass-blur);
   box-shadow: var(--shadow-md);
   overflow: hidden;
   cursor: crosshair;
@@ -2759,8 +2653,8 @@ body.vscode-high-contrast-light .menu-item:focus-visible {
   display: flex;
   align-items: center;
   gap: 10px;
-  height: 32px;
-  padding: 3px 10px;
+  height: var(--h-lg);
+  padding: 4px 10px;
   border-bottom: 1px solid var(--border);
   background: var(--chrome);
   flex-shrink: 0;
@@ -2769,7 +2663,7 @@ body.vscode-high-contrast-light .menu-item:focus-visible {
 }
 
 .tl-label {
-  font-size: 11px;
+  font-size: var(--fs-sm);
   white-space: nowrap;
   flex-shrink: 0;
 }
@@ -2798,7 +2692,7 @@ body.vscode-high-contrast-light .menu-item:focus-visible {
   gap: 2px;
   padding: 2px 4px 0;
   border: 1px solid var(--line-soft);
-  border-radius: var(--r-sm);
+  border-radius: var(--r-md);
   background: var(--bg);
   cursor: crosshair;
 }
@@ -2818,8 +2712,8 @@ body.vscode-high-contrast-light .menu-item:focus-visible {
 
 .tl-bar {
   width: 100%;
-  background: linear-gradient(180deg, var(--ic-cyan), color-mix(in srgb, var(--ic-cyan) 55%, transparent));
-  border-radius: 2px 2px 0 0;
+  background: var(--data);
+  border-radius: var(--r-sm) var(--r-sm) 0 0;
   transition: opacity var(--t) var(--ease);
 }
 
@@ -2859,7 +2753,7 @@ body.vscode-high-contrast-light .menu-item:focus-visible {
   border: 1px solid var(--line-soft);
   border-radius: var(--r-md);
   background: var(--bg);
-  font-size: 12px;
+  font-size: var(--fs-md);
   line-height: 1.55;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -2868,7 +2762,7 @@ body.vscode-high-contrast-light .menu-item:focus-visible {
 .md-body {
   white-space: normal;
   font-family: var(--vscode-font-family, system-ui, sans-serif);
-  font-size: 13px;
+  font-size: var(--fs-lg);
 }
 
 .md-body h1,
@@ -2890,17 +2784,17 @@ body.vscode-high-contrast-light .menu-item:focus-visible {
 }
 
 .md-body code {
-  padding: 1px 4px;
-  border-radius: 3px;
+  padding: 2px 4px;
+  border-radius: var(--r-sm);
   background: var(--ctl);
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--fs-md);
 }
 
 .md-code {
   margin: 8px 0;
   padding: 8px 10px;
-  border-radius: 4px;
+  border-radius: var(--r-sm);
   border: 1px solid var(--border);
   background: var(--chrome);
   overflow-x: auto;
@@ -2921,7 +2815,7 @@ body.vscode-high-contrast-light .menu-item:focus-visible {
 .md-tbl {
   border-collapse: collapse;
   width: 100%;
-  font-size: 12px;
+  font-size: var(--fs-md);
 }
 
 .md-tbl th,
@@ -2964,16 +2858,16 @@ body.vscode-high-contrast-light .menu-item:focus-visible {
   display: grid;
   grid-template-columns: auto 1fr;
   gap: 4px 12px;
-  font-size: 12px;
+  font-size: var(--fs-md);
 }
 
 .dec-pre {
   margin: 0;
   padding: 6px 8px;
   border: 1px solid var(--border);
-  border-radius: 4px;
+  border-radius: var(--r-sm);
   background: var(--bg);
-  font-size: 12px;
+  font-size: var(--fs-md);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -2987,13 +2881,13 @@ body.vscode-high-contrast-light .menu-item:focus-visible {
 
 .batch-expr {
   flex: 1 1 260px;
-  height: 28px;
+  height: var(--h-lg);
   padding: 0 8px;
   background: var(--vscode-input-background);
   color: var(--vscode-input-foreground);
   border: 1px solid var(--vscode-input-border, var(--border));
-  border-radius: var(--r-sm);
-  font-size: 12px;
+  border-radius: var(--r-md);
+  font-size: var(--fs-md);
   outline: none;
   box-shadow: var(--shadow-xs);
   transition:
@@ -3009,8 +2903,8 @@ body.vscode-high-contrast-light .menu-item:focus-visible {
 .batch-scope {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  font-size: 12px;
+  gap: 6px;
+  font-size: var(--fs-md);
   cursor: pointer;
 }
 
@@ -3033,7 +2927,7 @@ body.vscode-high-contrast-light .menu-item:focus-visible {
 [data-goto-open]:focus-visible {
   outline: 1px solid var(--accent);
   outline-offset: 1px;
-  border-radius: 3px;
+  border-radius: var(--r-sm);
 }
 
 body.vscode-high-contrast .piv-bar,
@@ -3048,10 +2942,6 @@ body.vscode-high-contrast-light .chat-turn {
   border-color: var(--vscode-contrastBorder, var(--border));
 }
 
-.pill.chat-btn {
-  color: var(--ic-violet);
-  border-color: color-mix(in srgb, var(--ic-violet) 42%, var(--border));
-}
 
 .cp-add {
   display: flex;
@@ -3062,14 +2952,14 @@ body.vscode-high-contrast-light .chat-turn {
 .cp-add input {
   flex: 1 1 0;
   min-width: 0;
-  height: 24px;
+  height: var(--h-md);
   padding: 0 6px;
   background: var(--vscode-input-background);
   color: var(--vscode-input-foreground);
   border: 1px solid var(--vscode-input-border, var(--border));
-  border-radius: var(--r-sm);
+  border-radius: var(--r-md);
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: var(--fs-sm);
   outline: none;
   transition:
     border-color var(--t) var(--ease),
@@ -3082,18 +2972,18 @@ body.vscode-high-contrast-light .chat-turn {
 }
 
 .cp-add .btn {
-  height: 24px;
-  padding: 0 7px;
-  font-size: 11px;
+  height: var(--h-md);
+  padding: 0 8px;
+  font-size: var(--fs-sm);
 }
 
 .menu-opt {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 5px 8px;
-  border-radius: var(--r-sm);
-  font-size: 12px;
+  padding: 6px 8px;
+  border-radius: var(--r-md);
+  font-size: var(--fs-md);
   cursor: pointer;
   user-select: none;
 }
@@ -3117,7 +3007,7 @@ body.vscode-high-contrast-light .chat-turn {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  font-size: 12px;
+  font-size: var(--fs-md);
 }
 
 .ac-item.on {
@@ -3137,7 +3027,7 @@ body.vscode-high-contrast-light .ac-item.on {
 
 [data-goto-open]:hover {
   text-decoration: underline;
-  color: var(--vscode-textLink-foreground, var(--accent));
+  color: var(--on);
 }
 
 .goto-box {
@@ -3152,7 +3042,8 @@ body.vscode-high-contrast-light .ac-item.on {
   padding: 6px;
   border: 1px solid var(--border);
   border-radius: var(--r-lg);
-  background: var(--surface);
+  background: var(--glass);
+  backdrop-filter: var(--glass-blur);
   box-shadow: var(--shadow-lg), var(--shine);
   animation: bj-pop-in-x var(--t) var(--ease-out);
 }
@@ -3164,13 +3055,13 @@ body.vscode-high-contrast-light .ac-item.on {
 .goto-in {
   width: 240px;
   max-width: calc(100vw - 110px);
-  height: 26px;
+  height: var(--h-lg);
   padding: 0 8px;
   background: var(--vscode-input-background);
   color: var(--vscode-input-foreground);
   border: 1px solid var(--vscode-input-border, var(--border));
-  border-radius: var(--r-sm);
-  font-size: 12px;
+  border-radius: var(--r-md);
+  font-size: var(--fs-md);
   outline: none;
   transition:
     border-color var(--t) var(--ease),
@@ -3195,7 +3086,7 @@ body.vscode-high-contrast-light .ac-item.on {
   gap: 8px;
   padding-bottom: 4px;
   border-bottom: 1px solid var(--border);
-  font-size: 12px;
+  font-size: var(--fs-md);
 }
 
 .chat-turn {
@@ -3210,23 +3101,23 @@ body.vscode-high-contrast-light .ac-item.on {
 }
 
 .chat-turn.role-system {
-  border-left-color: var(--ic-slate);
+  border-left-color: var(--border);
 }
 
 .chat-turn.role-user {
-  border-left-color: var(--ic-blue);
+  border-left-color: var(--accent);
 }
 
 .chat-turn.role-assistant {
-  border-left-color: var(--ic-mint);
+  border-left-color: var(--border);
 }
 
 .chat-turn.role-tool {
-  border-left-color: var(--ic-amber);
+  border-left-color: var(--border);
 }
 
 .chat-turn.role-chosen {
-  border-left-color: var(--ic-mint);
+  border-left-color: var(--border);
 }
 
 .chat-turn.role-rejected {
@@ -3234,19 +3125,17 @@ body.vscode-high-contrast-light .ac-item.on {
 }
 
 .chat-role {
-  font-size: 11px;
+  font-size: var(--fs-sm);
   font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
   color: var(--dim);
 }
 
 .chat-think {
-  padding: 5px 8px;
+  padding: 6px 8px;
   border: 1px dashed var(--border);
-  border-radius: 4px;
+  border-radius: var(--r-sm);
   background: var(--bg);
-  font-size: 12px;
+  font-size: var(--fs-md);
 }
 
 .chat-think > summary {
@@ -3266,7 +3155,7 @@ body.vscode-high-contrast-light .ac-item.on {
   gap: 4px;
   padding: 6px 8px;
   border: 1px solid var(--border);
-  border-radius: 4px;
+  border-radius: var(--r-sm);
   background: var(--bg);
 }
 
@@ -3279,7 +3168,7 @@ body.vscode-high-contrast-light .ac-item.on {
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
-  font-size: 12px;
+  font-size: var(--fs-md);
 }
 
 .piv-controls {
@@ -3290,17 +3179,17 @@ body.vscode-high-contrast-light .ac-item.on {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: var(--fs-md);
 }
 
 .piv-ctl select {
-  height: 26px;
+  height: var(--h-lg);
   max-width: 220px;
   padding: 0 6px;
   background: var(--vscode-dropdown-background, var(--vscode-input-background));
   color: var(--vscode-dropdown-foreground, var(--vscode-input-foreground));
   border: 1px solid var(--vscode-dropdown-border, var(--border));
-  border-radius: var(--r-sm);
+  border-radius: var(--r-md);
   font: inherit;
   outline: none;
   box-shadow: var(--shadow-xs);
@@ -3348,7 +3237,7 @@ body.vscode-high-contrast-light .ac-item.on {
   display: block;
   height: 100%;
   border-radius: 999px;
-  background: linear-gradient(90deg, color-mix(in srgb, var(--ic-cyan) 60%, transparent), var(--ic-cyan));
+  background: var(--data);
   animation: bj-grow-x var(--t-slow) var(--ease-out);
   transform-origin: left center;
 }
@@ -3409,7 +3298,7 @@ body.vscode-high-contrast-light .ac-item.on {
   top: 1px;
   bottom: 1px;
   border-radius: 999px;
-  background: linear-gradient(90deg, var(--ic-cyan), color-mix(in srgb, var(--ic-cyan) 70%, var(--ic-blue)));
+  background: var(--data);
 }
 
 .wf-bar.err {
@@ -3425,7 +3314,7 @@ body.vscode-high-contrast-light .ac-item.on {
   display: flex;
   background: var(--chrome);
   border-top: 1px solid var(--border);
-  font-size: 11px;
+  font-size: var(--fs-sm);
   height: 24px;
   line-height: 24px;
 }
@@ -3459,10 +3348,10 @@ body.vscode-high-contrast-light .ac-item.on {
   height: 13px;
   margin-left: 2px;
   border-radius: 999px;
-  font-size: 9px;
+  font-size: var(--fs-xs);
   font-weight: 700;
   background: var(--accent);
-  color: var(--vscode-button-foreground, #fff);
+  color: var(--primary-fg);
 }
 
 .piv-cell {
@@ -3499,7 +3388,7 @@ body.vscode-high-contrast-light .ac-item.on {
 
 .chart-svg .ch-axis {
   fill: var(--dim);
-  font-size: 10px;
+  font-size: var(--fs-xs);
   font-family: var(--mono);
 }
 
@@ -3533,7 +3422,7 @@ body.vscode-high-contrast-light .ac-item.on {
 .val-results {
   overflow: auto;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--r-md);
   padding: 8px;
 }
 
@@ -3544,11 +3433,11 @@ body.vscode-high-contrast-light .ac-item.on {
   align-items: center;
   gap: 8px;
   margin-bottom: 8px;
-  font-size: 12px;
+  font-size: var(--fs-md);
 }
 
 .val-err {
-  color: var(--err);
+  color: var(--err-text);
 }
 
 .val-row {
@@ -3590,14 +3479,13 @@ body.vscode-high-contrast-light .ac-item.on {
 .pal-input {
   flex: 1 1 auto;
   min-width: 0;
-  height: 46px;
-  padding: 0;
+  padding: 12px 0;
   border: 0;
   outline: none;
   background: transparent;
   color: var(--fg);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--fs-lg);
 }
 
 .pal-input::placeholder {
@@ -3619,10 +3507,8 @@ body.vscode-high-contrast-light .ac-item.on {
 .pal-group {
   padding: 8px 8px 4px;
   color: var(--dim);
-  font-size: 10.5px;
+  font-size: var(--fs-sm);
   font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
 }
 
 .pal-item {
@@ -3630,16 +3516,16 @@ body.vscode-high-contrast-light .ac-item.on {
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 32px;
-  padding: 5px 8px;
+  min-height: var(--h-lg);
+  padding: 6px 8px;
   border: 0;
-  border-radius: var(--r-sm);
+  border-radius: var(--r-md);
   background: transparent;
   color: var(--fg);
   text-align: left;
   cursor: pointer;
   font: inherit;
-  font-size: 12.5px;
+  font-size: var(--fs-md);
   transition: background-color var(--t-fast) var(--ease);
 }
 
@@ -3668,7 +3554,7 @@ body.vscode-high-contrast-light .pal-item.active {
 
 .pal-lbl mark {
   background: transparent;
-  color: var(--vscode-textLink-foreground, var(--accent));
+  color: var(--on);
   font-weight: 600;
 }
 
@@ -3682,25 +3568,25 @@ body.vscode-high-contrast-light .pal-item.active {
 
 .pal-kbd {
   display: inline-flex;
-  gap: 3px;
+  gap: 4px;
   flex-shrink: 0;
 }
 
 .pal-foot {
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 7px 12px;
+  gap: 12px;
+  padding: 8px 12px;
   border-top: 1px solid var(--line-soft);
   background: var(--track);
   color: var(--dim);
-  font-size: 11px;
+  font-size: var(--fs-sm);
 }
 
 .pal-foot span {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
 }
 
 .pal-foot .pal-count {
@@ -3709,7 +3595,7 @@ body.vscode-high-contrast-light .pal-item.active {
 }
 
 .pal-empty {
-  padding: 28px 12px;
+  padding: 24px 12px;
   text-align: center;
   color: var(--dim);
 }
@@ -3732,7 +3618,7 @@ body.vscode-high-contrast-light .pal-item.active {
   max-height: 360px;
   object-fit: contain;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--r-md);
   background: repeating-conic-gradient(color-mix(in srgb, var(--fg) 8%, transparent) 0% 25%, transparent 0% 50%) 50% / 14px 14px;
 }
 
@@ -3759,7 +3645,7 @@ body.vscode-high-contrast-light .pal-item.active {
 
 .eval-col {
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--r-md);
   overflow: hidden;
 }
 
@@ -3767,14 +3653,9 @@ body.vscode-high-contrast-light .pal-item.active {
   padding: 6px 10px;
   background: var(--chrome);
   border-bottom: 1px solid var(--border);
-  font-size: 12px;
+  font-size: var(--fs-md);
 }
 
-.palette-btn .ic {
-  color: var(--ic-slate);
-  --ic-2: var(--ic-violet);
-  --ic-2-op: 1;
-}
 
 .schemapanel .seg {
   flex-wrap: wrap;
@@ -3805,7 +3686,7 @@ body.vscode-high-contrast-light .gfoot {
   height: 15px;
   margin: 0;
   border: 1px solid color-mix(in srgb, var(--fg) 38%, transparent);
-  border-radius: var(--r-xs);
+  border-radius: var(--r-sm);
   background: var(--vscode-checkbox-background, var(--vscode-input-background, var(--bg)));
   box-shadow: var(--shadow-xs);
   cursor: pointer;
@@ -3862,12 +3743,12 @@ body.vscode-high-contrast-light #app input[type='checkbox'] {
   position: fixed;
   z-index: 100;
   max-width: min(360px, calc(100vw - 16px));
-  padding: 5px 9px;
-  border-radius: var(--r-sm);
+  padding: 6px 8px;
+  border-radius: var(--r-md);
   background: var(--fg);
   color: var(--bg);
   font-family: var(--vscode-font-family, system-ui, sans-serif);
-  font-size: 11.5px;
+  font-size: var(--fs-sm);
   line-height: 1.4;
   white-space: pre-line;
   overflow-wrap: anywhere;
@@ -3898,7 +3779,7 @@ body.vscode-high-contrast-light #app input[type='checkbox'] {
   height: 8px;
   margin-left: -4px;
   background: inherit;
-  border-radius: 1px;
+  border-radius: var(--r-sm);
   transform: rotate(45deg);
 }
 
@@ -3991,7 +3872,7 @@ body.vscode-high-contrast-light .bj-tip {
   min-width: 0;
   border-right: 1px solid var(--line-soft);
   background: var(--chrome);
-  font-size: 12px;
+  font-size: var(--fs-md);
 }
 
 .flds-head {
@@ -4016,7 +3897,7 @@ body.vscode-high-contrast-light .bj-tip {
 
 .search.flds-search {
   flex: 0 0 28px;
-  height: 28px;
+  height: var(--h-lg);
   min-width: 0;
   max-width: none;
   margin: 0 10px 8px;
@@ -4034,10 +3915,10 @@ body.vscode-high-contrast-light .bj-tip {
   align-items: center;
   gap: 6px;
   width: 100%;
-  height: 28px;
+  height: var(--h-lg);
   padding: 0 6px;
   border: 0;
-  border-radius: var(--r-sm);
+  border-radius: var(--r-md);
   background: transparent;
   color: var(--fg);
   font: inherit;
@@ -4069,7 +3950,7 @@ body.vscode-high-contrast-light .bj-tip {
   flex: 0 0 24px;
   color: var(--dim);
   font-family: var(--mono);
-  font-size: 10px;
+  font-size: var(--fs-xs);
   text-align: center;
 }
 
@@ -4090,7 +3971,7 @@ body.vscode-high-contrast-light .bj-tip {
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
-  font-size: 12px;
+  font-size: var(--fs-md);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -4101,7 +3982,7 @@ body.vscode-high-contrast-light .bj-tip {
   border-radius: 999px;
   background: var(--primary);
   color: var(--primary-fg);
-  font-size: 10px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   line-height: 16px;
   text-align: center;
@@ -4109,7 +3990,7 @@ body.vscode-high-contrast-light .bj-tip {
 
 .flds-fill {
   flex-shrink: 0;
-  font-size: 11px;
+  font-size: var(--fs-sm);
 }
 
 .flds-body {
@@ -4120,7 +4001,7 @@ body.vscode-high-contrast-light .bj-tip {
 }
 
 .flds-meta {
-  font-size: 11px;
+  font-size: var(--fs-sm);
   line-height: 1.45;
 }
 
@@ -4133,10 +4014,10 @@ body.vscode-high-contrast-light .bj-tip {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 7px;
-  min-height: 26px;
+  gap: 8px;
+  min-height: var(--h-lg);
   padding: 0 4px;
-  border-radius: var(--r-xs);
+  border-radius: var(--r-sm);
   cursor: pointer;
 }
 
@@ -4152,13 +4033,13 @@ body.vscode-high-contrast-light .bj-tip {
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
-  font-size: 11.5px;
+  font-size: var(--fs-sm);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .flds-vn {
-  font-size: 11px;
+  font-size: var(--fs-sm);
 }
 
 /* Share of the value, as a line under it. */
@@ -4168,22 +4049,22 @@ body.vscode-high-contrast-light .bj-tip {
   bottom: 1px;
   max-width: calc(100% - 30px);
   height: 2px;
-  border-radius: 1px;
-  background: color-mix(in srgb, var(--ic-cyan) 55%, transparent);
+  border-radius: var(--r-sm);
+  background: color-mix(in srgb, var(--data) 55%, transparent);
 }
 
 .busy-track {
   flex: 0 1 220px;
   height: 4px;
   overflow: hidden;
-  border-radius: 2px;
+  border-radius: var(--r-sm);
   background: var(--line-soft);
 }
 
 .busy-track i {
   display: block;
   height: 100%;
-  border-radius: 2px;
+  border-radius: var(--r-sm);
   background: var(--accent);
 }
 
@@ -4200,7 +4081,7 @@ div.busy {
   touch-action: none;
   display: flex;
   align-items: stretch;
-  gap: 1px;
+  gap: 2px;
   height: 48px;
   border-bottom: 1px solid var(--border);
 }
@@ -4212,7 +4093,7 @@ div.busy {
   min-width: 0;
   padding: 0;
   border: 0;
-  border-radius: 2px 2px 0 0;
+  border-radius: var(--r-sm) var(--r-sm) 0 0;
   background: transparent;
   cursor: pointer;
 }
@@ -4231,8 +4112,8 @@ div.busy {
 
 .flds-hist i {
   width: 100%;
-  border-radius: 2px 2px 0 0;
-  background: color-mix(in srgb, var(--ic-cyan) 55%, transparent);
+  border-radius: var(--r-sm) var(--r-sm) 0 0;
+  background: color-mix(in srgb, var(--data) 55%, transparent);
 }
 
 .flds-hist button[aria-pressed='true'] i {
@@ -4244,26 +4125,26 @@ div.busy {
   justify-content: space-between;
   gap: 8px;
   margin-top: -4px;
-  font-size: 10.5px;
+  font-size: var(--fs-sm);
 }
 
 .flds-acts {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px;
+  gap: 6px;
 }
 
 .flds-acts .btn {
-  height: 22px;
-  padding: 0 7px;
-  font-size: 11px;
+  height: var(--h-md);
+  padding: 0 8px;
+  font-size: var(--fs-sm);
   box-shadow: none;
 }
 
 .flds-foot {
-  padding: 7px 12px;
+  padding: 8px 12px;
   border-top: 1px solid var(--line-soft);
-  font-size: 11px;
+  font-size: var(--fs-sm);
 }
 
 /* Side by side with the data only where there is room; a sheet over it otherwise. */
@@ -4285,10 +4166,10 @@ div.busy {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 5px 10px;
+  padding: 6px 10px;
   border-bottom: 1px solid var(--line-soft);
   background: var(--bg);
-  font-size: 11.5px;
+  font-size: var(--fs-sm);
   overflow-x: auto;
   flex-shrink: 0;
 }
@@ -4301,11 +4182,11 @@ div.busy {
   display: inline-flex;
   align-items: center;
   flex-shrink: 0;
-  gap: 5px;
-  height: 22px;
-  padding: 0 2px 0 7px;
+  gap: 6px;
+  height: var(--h-md);
+  padding: 0 2px 0 8px;
   border: 1px solid var(--border);
-  border-radius: var(--r-sm);
+  border-radius: var(--r-md);
   background: var(--track);
 }
 
@@ -4329,11 +4210,11 @@ div.busy {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 18px;
-  height: 18px;
+  width: var(--h-sm);
+  height: var(--h-sm);
   padding: 0;
   border: 0;
-  border-radius: var(--r-xs);
+  border-radius: var(--r-sm);
   background: transparent;
   color: var(--dim);
   cursor: pointer;
@@ -4352,26 +4233,18 @@ div.busy {
 
 /* Toolbar: one row in a full-width editor, two in a side-by-side preview. */
 .tools-btn {
-  height: 28px;
+  height: var(--h-lg);
   padding: 0 8px;
   background: transparent;
   color: var(--fg);
   box-shadow: none;
 }
 
-.tools-btn > .ic:first-child {
-  color: var(--ic-cyan);
-  --ic-2: var(--ic-amber);
-  --ic-2-op: 1;
-}
 
 .tools-btn > .ic:last-child {
   color: var(--dim);
 }
 
-.fields-btn:not(.on) .ic {
-  color: var(--ic-violet);
-}
 
 .toolbar > .search {
   flex-basis: 380px;
@@ -4439,11 +4312,11 @@ div.busy {
 
 #app[data-width='tiny'] .toolbar {
   gap: 6px;
-  padding: 7px 8px;
+  padding: 6px 8px;
 }
 
 #app[data-width='tiny'] .seg-btn {
-  padding: 0 7px;
+  padding: 0 8px;
 }
 
 /* The options of the search box: in the box when there is room, otherwise below it while it is used. */
@@ -4462,10 +4335,11 @@ div.busy {
   z-index: 14;
   display: flex;
   gap: 2px;
-  padding: 3px;
+  padding: 4px;
   border: 1px solid var(--border);
   border-radius: var(--r-md);
-  background: var(--surface);
+  background: var(--glass);
+  backdrop-filter: var(--glass-blur);
   box-shadow: var(--shadow-md);
 }
 
@@ -4510,7 +4384,7 @@ div.busy {
 }
 
 .status > .stats .chip {
-  height: 18px;
+  height: var(--h-sm);
 }
 
 .status > .stats:empty {
@@ -4536,11 +4410,11 @@ div.busy {
 }
 
 .sm-l.bad {
-  color: var(--err);
+  color: var(--err-text);
 }
 
 .sm-l.warn {
-  color: var(--warn);
+  color: var(--warn-text);
 }
 
 .sm-m {
@@ -4575,13 +4449,13 @@ div.busy {
 
 .menu-item.danger,
 .menu-item.danger > .ic {
-  color: var(--err);
+  color: var(--err-text);
 }
 
 .menu-item.danger:hover,
 .menu-item.danger:focus-visible {
   background: var(--err-bg);
-  color: var(--err);
+  color: var(--err-text);
 }
 
 .menu-item:focus-visible > .ic,
@@ -4591,7 +4465,7 @@ div.busy {
 
 .tool-item {
   gap: 10px;
-  padding: 5px 8px;
+  padding: 6px 8px;
 }
 
 .tool-txt {
@@ -4601,7 +4475,7 @@ div.busy {
 }
 
 .tool-txt .dim {
-  font-size: 11px;
+  font-size: var(--fs-sm);
 }
 
 .exp-grid {
@@ -4615,12 +4489,12 @@ div.busy {
   justify-content: center;
   border: 1px solid var(--line-soft);
   background: var(--track);
-  font-size: 12px;
+  font-size: var(--fs-md);
 }
 
 /* The first menu sections already have a heading: no gap above it. */
 .menu > .menu-head:first-child {
-  padding-top: 5px;
+  padding-top: 6px;
 }
 
 /* Panel header: the close button is always at the far end. */
@@ -4635,7 +4509,7 @@ div.busy {
   flex-direction: column;
   align-items: center;
   gap: 6px;
-  padding: 48px 24px;
+  padding: 24px 24px;
   color: var(--fg);
   text-align: center;
   white-space: normal;
@@ -4655,14 +4529,14 @@ div.busy {
 }
 
 .empty-title {
-  font-size: 13px;
+  font-size: var(--fs-lg);
   font-weight: 600;
 }
 
 .empty-text {
   max-width: 340px;
   color: var(--dim);
-  font-size: 12px;
+  font-size: var(--fs-md);
   line-height: 1.5;
 }
 
@@ -4675,7 +4549,7 @@ div.busy {
 }
 
 .fields .empty {
-  padding: 28px 12px;
+  padding: 24px 12px;
 }
 
 /* Toast = shadcn Sonner. */
@@ -4692,13 +4566,13 @@ div.busy {
   align-items: center;
   gap: 8px;
   min-height: 34px;
-  padding: 5px 12px;
+  padding: 6px 12px;
   border: 1px solid var(--border);
   border-radius: var(--r-md);
   background: var(--surface);
   color: var(--fg);
   font-family: var(--vscode-font-family, system-ui, sans-serif);
-  font-size: 12px;
+  font-size: var(--fs-md);
   box-shadow: var(--shadow-md), var(--shine);
   animation: bj-toast-in var(--t-slow) var(--ease-out);
 }
@@ -4709,10 +4583,10 @@ div.busy {
 }
 
 .bj-toast .btn {
-  height: 22px;
-  margin-right: -5px;
+  height: var(--h-md);
+  margin-right: -6px;
   padding: 0 8px;
-  font-size: 11.5px;
+  font-size: var(--fs-sm);
 }
 
 @keyframes bj-toast-in {
@@ -4727,7 +4601,7 @@ div.busy {
 .settings select {
   appearance: none;
   -webkit-appearance: none;
-  padding-right: 22px;
+  padding-right: 24px;
   background-image:
     linear-gradient(45deg, transparent 50%, currentColor 50%),
     linear-gradient(-45deg, transparent 50%, currentColor 50%);
@@ -4784,6 +4658,13 @@ div.busy {
 
 .pal-item.active > .ic {
   color: inherit;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  body {
+    --glass: var(--surface);
+    --glass-blur: none;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

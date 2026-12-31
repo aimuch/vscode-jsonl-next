@@ -3005,14 +3005,14 @@ ${closeX()}      </div>
     const menu = this.root.querySelector('.hist-menu') as HTMLElement;
     const parts: string[] = [];
     if (this.savedQueries.length) {
-      parts.push(`<div class="menu-head">${esc(t('SAVED QUERIES'))}</div>`);
+      parts.push(`<div class="menu-head">${esc(t('Saved queries'))}</div>`);
       for (const q of this.savedQueries) {
         parts.push(
           `<div class="hist-row"><button class="menu-item mono" role="menuitem" data-hq="${esc(q)}">${esc(q)}</button><button class="icon-btn" data-hdel="${esc(q)}" title="${esc(t('Remove saved query'))}">${icon('close', 11)}</button></div>`,
         );
       }
     }
-    parts.push(`<div class="menu-head">${esc(t('RECENT QUERIES'))}</div>`);
+    parts.push(`<div class="menu-head">${esc(t('Recent queries'))}</div>`);
     if (this.queryHistory.length) {
       for (const q of this.queryHistory.slice(0, 10)) {
         parts.push(`<button class="menu-item mono" role="menuitem" data-hq="${esc(q)}">${esc(q)}</button>`);
@@ -3020,7 +3020,7 @@ ${closeX()}      </div>
     } else {
       parts.push(`<div class="gf-more">${esc(t('No recent queries yet.'))}</div>`);
     }
-    parts.push(`<div class="menu-head">${esc(t('EXAMPLES'))}</div>`);
+    parts.push(`<div class="menu-head">${esc(t('Examples'))}</div>`);
     for (const ex of QUERY_EXAMPLES) {
       parts.push(`<button class="menu-item mono dim" role="menuitem" data-hq="${esc(ex)}">${esc(ex)}</button>`);
     }

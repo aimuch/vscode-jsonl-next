@@ -2361,7 +2361,7 @@ await scenario('W63', 'Narrow view: lines as a summary, one toolbar row, every b
   check.eq('narrow: time, level, source and message as text', await cells(3), [rows[3].ts.slice(11, 19), 'info', 'billing', 'request <b>3</b> finished']);
   check.eq('errors stand out', await line(5).locator('.sm-l.bad').count(), 1);
   check.ok('the message is in view', await line(3).locator('.sm-m').evaluate((el) => el.getBoundingClientRect().left < innerWidth / 2 + 60));
-  check.eq('the toolbar is one row', await page.evaluate(() => document.querySelector('.toolbar').offsetHeight <= 45), true);
+  check.eq('the toolbar is one row', await page.evaluate(() => document.querySelector('.toolbar').offsetHeight <= 44), true);
 
   // The search still finds what a summary does not show, and says where.
   await page.fill('.toolbar .search input', 'tr_41z');
@@ -2480,6 +2480,87 @@ await scenario('W64', 'A large JSON document: a change is patched in, invalid te
   await send(page, { type: 'edit', base: version, version: version + 1, lineCount: 1, chars: 5, eol: 1, changes: [{ sl: 0, sc: 0, el: 0, ec: 0, at: 0, len: 0, text: ' ' }] });
   await page.waitForFunction(() => window.harness.posted('resync').length === 1);
   check.ok('a size that does not fit asks for the text', true);
+});
+
+/** Text that is hard to read: [text, ratio] of what has a contrast below 4.5:1 (WCAG AA). Runs in the page. */
+const lowContrast = () => {
+  const ctx = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true });
+  const rgba = (c) => {
+    ctx.clearRect(0, 0, 1, 1);
+    ctx.fillStyle = c;
+    ctx.fillRect(0, 0, 1, 1);
+    const d = ctx.getImageData(0, 0, 1, 1).data;
+    return [d[0], d[1], d[2], d[3] / 255];
+  };
+  const over = (top, below) => [0, 1, 2].map((k) => top[k] * top[3] + below[k] * (1 - top[3])).concat(1);
+  const lum = (c) => {
+    const [r, g, b] = c.map((x) => (x / 255 <= 0.04045 ? x / 255 / 12.92 : ((x / 255 + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const out = [];
+  const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+    const el = n.parentElement;
+    const text = n.textContent.trim();
+    const box = el?.getBoundingClientRect();
+    if (!text || !box?.width || !box.height || el.closest('script, style, .sr, :disabled, [aria-disabled="true"]')) continue;
+    // Only what is on top there: the rest is behind a panel.
+    const at = document.elementFromPoint(Math.min(innerWidth - 1, box.x + Math.min(4, box.width / 2)), Math.min(innerHeight - 1, box.y + box.height / 2));
+    if (!at || !(el.contains(at) || at.contains(el))) continue;
+    const layers = [];
+    let alpha = 1;
+    for (let e = el; e; e = e.parentElement) {
+      const st = getComputedStyle(e);
+      alpha *= Number(st.opacity);
+      layers.push(rgba(st.backgroundColor));
+    }
+    const back = layers.reverse().reduce((below, l) => over(l, below), [255, 255, 255, 1]);
+    const c = rgba(getComputedStyle(el).color);
+    const [a, b] = [lum(over([c[0], c[1], c[2], c[3] * alpha], back)), lum(back)].sort((x, y) => y - x);
+    const ratio = (a + 0.05) / (b + 0.05);
+    if (ratio < 4.5) out.push(`${el.className || el.tagName} "${text.slice(0, 30)}" ${ratio.toFixed(1)}`);
+  }
+  // One of each kind is enough to find it.
+  const kinds = new Map(out.map((x) => [x.split(' "')[0], x]));
+  return [...kinds.values()];
+};
+
+const HIGH_CONTRAST = {
+  'high-contrast': { 'editor-background': '#000000', 'editor-foreground': '#ffffff', foreground: '#ffffff', descriptionForeground: '#ffffffb3', focusBorder: '#f38518', contrastBorder: '#6fc3df', 'widget-border': '#6fc3df', errorForeground: '#f48771', 'input-background': '#000000', 'input-foreground': '#ffffff', 'editorWidget-background': '#0c141f', 'textLink-foreground': '#21a6ff', 'editorGroupHeader-tabsBackground': '#000000', 'sideBar-background': '#000000', 'button-background': '#000000', 'button-foreground': '#ffffff', 'button-secondaryBackground': '#000000', 'button-secondaryForeground': '#ffffff', 'list-inactiveSelectionBackground': '#000000', 'editorLineNumber-foreground': '#ffffff', 'editorLineNumber-activeForeground': '#ffffff' },
+  'high-contrast-light': { 'editor-background': '#ffffff', 'editor-foreground': '#292929', foreground: '#292929', descriptionForeground: '#292929b3', focusBorder: '#006bbd', contrastBorder: '#0f4a85', 'widget-border': '#0f4a85', errorForeground: '#b5200d', 'input-background': '#ffffff', 'input-foreground': '#292929', 'editorWidget-background': '#ffffff', 'textLink-foreground': '#0f4a85', 'editorGroupHeader-tabsBackground': '#ffffff', 'sideBar-background': '#ffffff', 'button-background': '#0f4a85', 'button-foreground': '#ffffff', 'button-secondaryBackground': '#ffffff', 'button-secondaryForeground': '#292929', 'list-inactiveSelectionBackground': '#ffffff', 'editorLineNumber-foreground': '#292929', 'editorLineNumber-activeForeground': '#292929' },
+};
+
+await scenario('W65', 'Every text can be read (WCAG AA) in light, dark and high contrast themes, in both languages', [], async ({ page, check, shot }) => {
+  for (const theme of ['dark', 'light', 'high-contrast', 'high-contrast-light']) {
+    await open(page, 'events.jsonl', { theme, config: { lang: theme.endsWith('light') ? 'zh-cn' : 'en' } });
+    await complete(page);
+    if (HIGH_CONTRAST[theme]) await page.evaluate((vars) => Object.entries(vars).forEach(([k, v]) => document.documentElement.style.setProperty(`--vscode-${k}`, v)), HIGH_CONTRAST[theme]);
+    const look = async (what) => {
+      await page.waitForTimeout(320);
+      check.eq(`${theme}: ${what}`, await page.evaluate(lowContrast), []);
+    };
+    await look('lines');
+    await page.click('.tools-btn');
+    await look('menu');
+    await page.keyboard.press('Escape');
+    await page.click('.fields-btn');
+    await tabBtn(page, 'grid').click();
+    await look('grid and fields');
+    await page.click('.fields-btn');
+    await tabBtn(page, 'graph').click();
+    await look('graph');
+    await page.click('.gear-btn');
+    await look('settings');
+    await page.keyboard.press('Escape');
+    await tabBtn(page, 'formatted').click();
+    await page.click('.palette-btn');
+    await look('commands');
+    await page.keyboard.press('Escape');
+    await page.setViewportSize({ width: 420, height: 700 });
+    await look('narrow');
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await shot(`Theme ${theme}`);
+  }
 });
 
 await scenario('W61', 'Commit heatmap: large, old and empty histories, errors, Chinese, light, narrow', [], async ({ page, check, shot }) => {
