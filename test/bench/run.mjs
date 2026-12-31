@@ -192,9 +192,9 @@ async function run(mb) {
   await time('field counts', () => app.toggleFields(true), () => !app.fieldsPanel.stopRun);
   app.toggleFields(false);
   await panel('quality', () => app.panels.openQuality(), () => app.panels.closeQuality());
+  const heapEndMB = heap();
   // One scroll step: script, style and layout (the median of 60).
   const wide = Array.from({ length: 2000 }, (_, i) => JSON.stringify(Object.fromEntries(Array.from({ length: 200 }, (_, k) => [`field_${k}`, k % 3 ? (i * k) % 1000 : words[(i + k) % 13]])))).join('\n');
-  const heapEndMB = heap();
   harness.send({ type: 'init', doc: { uri: 'file:///wide.jsonl', fileName: 'wide.jsonl', languageId: 'jsonl', isJsonl: true, host: 'preview' }, text: wide, version: 501, bytes: wide.length, config: harness.config({ reports: false }) });
   while (app.model.count !== 2000 || !app.model.complete) await next();
   const scroll = async (name, view, el, row) => {
