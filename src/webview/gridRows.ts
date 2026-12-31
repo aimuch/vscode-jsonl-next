@@ -4,6 +4,7 @@ import type { ColFilter } from './app';
 import { compareNumbers, isContainer, parseNumLiteral, plainText, RawNum, sizeOf, type JObj, type JVal } from './json';
 import { compactJson } from './query';
 import { t } from '../shared/i18n';
+import { sortSteps, textPlaces } from './textOrder';
 
 /**
  * An object or array in a column that was read for sorting or filtering: its size and compact text
@@ -28,6 +29,9 @@ export function shapeOf(v: JVal | undefined): Cell {
 
 /** Filter key of a missing cell. */
 const MISSING = '\u0000';
+
+/** From this many different texts on, nearly every one is different. */
+const UNIQUE_CHECK = 4096;
 
 /** Rows between two looks at the clock. */
 const STEP = 512;
@@ -88,33 +92,6 @@ export function compare(a: Cell, b: Cell): number {
 
 const sizeOfCell = (v: Cell): number => (v instanceof Shape ? v.size : sizeOf(v as JObj));
 
-/** Sorts in steps: parts with the built-in sort, then merges. Stable. */
-export function* sortSteps<T>(items: T[], cmp: (a: T, b: T) => number): Generator<number, T[]> {
-  const n = items.length;
-  const PART = 1024;
-  let from = new Array<T>(n);
-  for (let i = 0; i < n; i += PART) {
-    const part = items.slice(i, i + PART).sort(cmp);
-    for (let k = 0; k < part.length; k++) from[i + k] = part[k];
-    yield 0;
-  }
-  let to = new Array<T>(n);
-  for (let size = PART; size < n; size *= 2) {
-    for (let lo = 0; lo < n; lo += size * 2) {
-      const mid = Math.min(lo + size, n);
-      const hi = Math.min(lo + size * 2, n);
-      let a = lo;
-      let b = mid;
-      for (let k = lo; k < hi; k++) {
-        to[k] = b >= hi || (a < mid && cmp(from[a], from[b]) <= 0) ? from[a++] : from[b++];
-        if ((k & 1023) === 1023) yield 0;
-      }
-    }
-    [from, to] = [to, from];
-  }
-  return from;
-}
-
 export interface RowSort {
   /** Undefined: by the row number. */
   read: CellReader | undefined;
@@ -132,7 +109,9 @@ function* sortKeys(ids: readonly number[], read: CellReader): Generator<number, 
   const types = new Uint8Array(n);
   const values = new Float64Array(n);
   // Different texts, and numbers that a double cannot hold exactly, get their place in the order.
-  const texts = new Map<string, number>();
+  const texts: string[] = [];
+  // Texts that come again share a number, unless they hardly ever do: then it is not worth looking.
+  let numberOf: Map<string, number> | undefined = new Map();
   const exact: { v: RawNum; at: number }[] = [];
   for (let i = 0; i < n; i++) {
     if ((i & (STEP - 1)) === 0) yield (i / n) * 0.7;
@@ -140,15 +119,19 @@ function* sortKeys(ids: readonly number[], read: CellReader): Generator<number, 
     const type = (types[i] = rank(v));
     if (typeof v === 'number') values[i] = v;
     else if (type === STRING) {
-      let k = texts.get(v as string);
-      if (k === undefined) texts.set(v as string, (k = texts.size));
+      let k = numberOf?.get(v as string);
+      if (k === undefined) {
+        k = texts.push(v as string) - 1;
+        numberOf?.set(v as string, k);
+        if (k === UNIQUE_CHECK && i < UNIQUE_CHECK * 1.05) numberOf = undefined;
+      }
       values[i] = k;
     } else if (type === 2) values[i] = Number(v);
     else if (type === 3) values[i] = sizeOfCell(v);
     else if (v instanceof RawNum) exact.push({ v, at: i });
   }
-  if (texts.size) {
-    const place = yield* places([...texts.keys()], collator.compare);
+  if (texts.length) {
+    const place = yield* textPlaces(texts, collator);
     for (let i = 0; i < n; i++) {
       if (types[i] === STRING) values[i] = place[values[i]];
       if ((i & 65535) === 65535) yield 0.85;
@@ -189,11 +172,43 @@ function* places<T>(items: T[], cmp: (a: T, b: T) => number): Generator<number, 
   return out;
 }
 
+/** What it takes to turn the order of one sorted column around. */
+export interface SortTurn {
+  /** 1: this row is equal to the one before it. */
+  same: Uint8Array;
+  /** Rows without a value: they are last in both directions. */
+  gone: number;
+}
+
+/** The same rows sorted the other way: equal rows keep their order, as a sort does it. */
+export function turnRows(ids: readonly number[], turn: SortTurn): { ids: number[]; turn: SortTurn } {
+  const n = ids.length;
+  const end = n - turn.gone;
+  const out = new Array<number>(n);
+  const same = new Uint8Array(n);
+  let at = 0;
+  for (let hi = end; hi > 0; ) {
+    let lo = hi - 1;
+    while (lo > 0 && turn.same[lo]) lo--;
+    for (let k = lo; k < hi; k++) {
+      same[at] = k > lo ? 1 : 0;
+      out[at++] = ids[k];
+    }
+    hi = lo;
+  }
+  for (; at < n; at++) {
+    out[at] = ids[at];
+    same[at] = turn.same[at];
+  }
+  return { ids: out, turn: { same, gone: turn.gone } };
+}
+
 /**
  * Sorts rows. The key of each cell is a number, so this is a radix sort: it does not compare rows,
  * and rows that are equal keep their order. The last sort goes first, the main one last.
+ * `turn`: gets what turnRows needs, when there is one sort.
  */
-export function* sortRows(ids: readonly number[], sorts: readonly RowSort[]): Generator<number, number[]> {
+export function* sortRows(ids: readonly number[], sorts: readonly RowSort[], turn?: SortTurn): Generator<number, number[]> {
   const n = ids.length;
   let order = new Uint32Array(n);
   for (let i = 0; i < n; i++) order[i] = i;
@@ -247,6 +262,15 @@ export function* sortRows(ids: readonly number[], sorts: readonly RowSort[]): Ge
       const counts = new Uint32Array(8);
       for (let i = 0; i < n; i++) counts[digit(i)]++;
       if (n && counts[digit(0)] !== n) yield* pass(digit, counts);
+    }
+    if (turn && sorts.length === 1) {
+      turn.same = new Uint8Array(n);
+      for (let i = 0; i < n; i++) {
+        const k = order[i];
+        const prev = i ? order[i - 1] : k;
+        if (types && types[k] === GONE) turn.gone++;
+        if (i && bits[k * 2] === bits[prev * 2] && bits[k * 2 + 1] === bits[prev * 2 + 1] && types?.[k] === types?.[prev]) turn.same[i] = 1;
+      }
     }
   }
   const out = new Array<number>(n);

@@ -22,14 +22,15 @@ const LIMITS = {
   'search: rare text': 2,
   'search: field': 0.5,
   'search: jq': 0.5,
-  'search: jq that reads every record': 12,
+  'search: jq that reads every record': 9,
   'grid: sort numbers': 1,
-  'grid: sort texts': 22,
+  'grid: sort texts': 9,
+  'grid: turn that sort around': 0.6,
   'time window': 0.4,
   pivot: 1,
   SQL: 0.5,
   'field counts': 3.5,
-  quality: 16,
+  quality: 13,
   'scroll: long lines': 0.03,
   'scroll: grid of 200 columns': 0.03,
   'scroll: long chats': 0.03,
@@ -171,6 +172,9 @@ async function run(mb) {
   await time('grid: sort numbers', sort('ms', -1), () => !grid.stopRows);
   if (app.model.value(grid.visibleRecordIds()[0]).ms !== 2002) throw new Error('the grid is not sorted');
   await time('grid: sort texts', sort('trace_id', 1), () => !grid.stopRows);
+  const smallest = grid.visibleRecordIds()[0];
+  await time('grid: turn that sort around', sort('trace_id', -1), () => !grid.stopRows);
+  if (grid.visibleRecordIds().at(-1) !== smallest) throw new Error('the sort was not turned around');
   app.state.grid.sort = null;
   grid.render();
   app.state.timelineOpen = true;

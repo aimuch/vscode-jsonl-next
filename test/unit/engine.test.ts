@@ -4,7 +4,7 @@
 import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { filterOf, filterOfWhere, planFilter } from '../../src/webview/filterPlan';
-import { getAt, isObj, parseJson, RawNum, type JVal } from '../../src/webview/json';
+import { getAt, isObj, parseJson, RawNum, type JVal, hasLongNumber, LONG_NUMBER } from '../../src/webview/json';
 import { type DocModel, K_VALUE, matchesRecord, parseQuery } from '../../src/webview/model';
 import { parseSql } from '../../src/webview/sql';
 import { evalWhere } from '../../src/webview/sqlWhere';
@@ -154,4 +154,17 @@ test('columns stay right when lines change and the file grows', () => {
       checkColumns(m, now, `seed ${seed} round ${round}`);
     }
   }
+});
+
+test('numbers that do not fit are found by the quick look exactly as by the expression', () => {
+  const rand = rng(91);
+  const PARTS = ['1', '0', '12345', '123456789012345', '1234567890123456', '.', '.', 'e', 'E', '+', '-', '100', '30', ',', ':', ' ', '[', '"', 'a', '\n', 'e308', '0.1234567890123456'];
+  let hits = 0;
+  for (let k = 0; k < 40_000; k++) {
+    const text = 'x'.repeat(Math.floor(rand() * 17)) + Array.from({ length: Math.floor(rand() * 9) }, () => PARTS[Math.floor(rand() * PARTS.length)]).join('');
+    const want = LONG_NUMBER.test(text);
+    if (want) hits++;
+    if (hasLongNumber(text) !== want) assert.fail(JSON.stringify(text));
+  }
+  assert.ok(hits > 4000, `${hits} hits`);
 });

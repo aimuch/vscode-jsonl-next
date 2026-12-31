@@ -11,6 +11,8 @@ import {
   Shape,
   shapeOf,
   sortRows,
+  turnRows,
+  type SortTurn,
   valueLabel,
   type Cell,
   type CellReader,
@@ -135,6 +137,8 @@ export class GridView implements View {
   private baseIds: number[] = [];
   /** What baseIds and rowIds were computed from. They are computed again only when this changes. */
   private baseSig = '';
+  /** The last sort by one column, to turn it around without sorting again. */
+  private lastSort: { base: readonly number[]; filterSig: string; col: string; dir: 1 | -1; ids: readonly number[]; turn: SortTurn } | undefined;
   private rowSig = '';
   /** Keys of the root object (object mode). */
   private objKeys: string[] = [];
@@ -747,6 +751,7 @@ export class GridView implements View {
       this.cellRange = null;
     };
     if (!filters.length && !sorts.length) {
+      this.lastSort = undefined;
       show(ids, false);
       return;
     }
@@ -756,6 +761,17 @@ export class GridView implements View {
       show(ids, false);
       return;
     }
+    // The same column the other way around: the rows are there already.
+    const filterSig = rowSig.slice(JSON.stringify(sorts).length + 1);
+    const last = this.lastSort;
+    if (last && sorts.length === 1 && last.base === ids && last.filterSig === filterSig && last.col === sorts[0].col && last.dir !== sorts[0].dir) {
+      const turned = turnRows(last.ids, last.turn);
+      this.lastSort = { ...last, ...turned, dir: sorts[0].dir };
+      show(turned.ids, true);
+      return;
+    }
+    this.lastSort = undefined;
+    const turn: SortTurn = { same: new Uint8Array(0), gone: 0 };
     const steps = function* (this: GridView): Generator<number, readonly number[]> {
       const kept = yield* filterRows(ids, yield* this.rowFilters(filters));
       if (!sorts.length) return kept;
@@ -764,6 +780,7 @@ export class GridView implements View {
       return yield* sortRows(
         kept,
         sorts.map((s) => ({ read: s.col === NUM ? undefined : reads[cols.indexOf(s.col)], dir: s.dir })),
+        turn,
       );
     };
     let later = false;
@@ -780,7 +797,9 @@ export class GridView implements View {
         },
         done: (job) => {
           this.stopRows = undefined;
-          show(job.value as readonly number[], sorts.length > 0);
+          const rows = job.value as readonly number[];
+          if (sorts.length === 1) this.lastSort = { base: ids, filterSig, ...sorts[0], ids: rows, turn };
+          show(rows, sorts.length > 0);
           if (!later) return;
           this.computeOffsets();
           this.paintFooter();

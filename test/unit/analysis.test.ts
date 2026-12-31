@@ -7,7 +7,7 @@ import { StepsJob, type Job } from '../../src/webview/compute';
 import { diffDatasets, diffSteps } from '../../src/webview/datasetDiff';
 import { FieldProfiler, profileSteps, type Profile } from '../../src/webview/fields';
 import { TimeSearch } from '../../src/webview/goto';
-import { columnTotals, columnValues, compare, filterRows, filterTest, sortRows, valueKey, type Cell } from '../../src/webview/gridRows';
+import { columnTotals, columnValues, compare, filterRows, filterTest, sortRows, turnRows, valueKey, type Cell } from '../../src/webview/gridRows';
 import { extractRecordEpochMs } from '../../src/webview/inspect';
 import { getAt, isObj, parseJson, type JObj, type JVal } from '../../src/webview/json';
 import { ByteStore, DocModel, K_VALUE } from '../../src/webview/model';
@@ -17,6 +17,7 @@ import { ListRows, ModelRows } from '../../src/webview/rows';
 import { scanChunk } from '../../src/webview/scan';
 import { SchemaJob } from '../../src/webview/schema';
 import { parseSql, SqlJob } from '../../src/webview/sql';
+import { asciiWeights, textPlaces } from '../../src/webview/textOrder';
 import { TimelineJob } from '../../src/webview/timeline';
 import { TraceJob } from '../../src/webview/waterfall';
 import { load, plainLines, randomFile, rng } from './random';
@@ -291,6 +292,45 @@ test('random files: an analysis gives the same result with columns and without',
   }
 });
 
+test('many texts: the places are those of the collator, in every language', () => {
+  const rand = rng(77);
+  const pick = (s: string[]) => s[Math.floor(rand() * s.length)];
+  const PLAIN = [...'aAbBzZ019 _-./#"~cChHij'];
+  const WIDE = [...'éÉàñß漢字中文한あ😀\u0301\u00ad\u0000\t'];
+  const word = (chars: string[], max: number) => Array.from({ length: Math.floor(rand() * max) }, () => pick(chars)).join('');
+  const files: string[][] = [
+    Array.from({ length: 3000 }, () => word(PLAIN, 7)),
+    Array.from({ length: 3000 }, (_, i) => `session-2026-01-${(i * 7919) % 3000}`),
+    Array.from({ length: 2500 }, () => `${pick(['AbCdEfGhIjKl', 'abcdefghijkl', 'ABCDEFGHIJKL'])}${word(PLAIN, 3)}`),
+    Array.from({ length: 3000 }, () => (rand() < 0.2 ? word([...PLAIN, ...WIDE], 6) : word(PLAIN, 6))),
+    Array.from({ length: 1500 }, () => word(WIDE, 5)),
+    Array.from({ length: 700 }, () => [...'sessionid'].map((c) => (rand() < 0.5 ? c : c.toUpperCase())).join('')),
+  ];
+  for (const locale of ['en', 'zh-CN', 'de', 'cs', 'da', 'th', 'ja']) {
+    const collator = new Intl.Collator(locale);
+    for (const [f, texts] of files.entries()) {
+      const unique = [...new Set(texts)];
+      const got = steps(textPlaces(unique, collator));
+      const sorted = unique.map((_, i) => i).sort((a, b) => collator.compare(unique[a], unique[b]));
+      let place = 0;
+      sorted.forEach((k, i) => {
+        if (i && collator.compare(unique[sorted[i - 1]], unique[k]) !== 0) place = i;
+        if (got[k] !== place) assert.fail(`${locale}, texts ${f}: ${JSON.stringify(unique[k])} is at ${got[k]}, not ${place}`);
+      });
+    }
+  }
+  assert.equal(asciiWeights(new Intl.Collator('cs')), null, 'Czech has "ch"');
+  assert.ok(asciiWeights(new Intl.Collator('zh-CN')));
+});
+
+test('a column of nearly unique texts sorts with the few that come again', () => {
+  const rand = rng(78);
+  const cells: Cell[] = Array.from({ length: 9000 }, (_, i) => (i > 5000 && i % 40 === 0 ? 'id-77' : i % 311 === 0 ? undefined : `id-${Math.floor(rand() * 1e9).toString(36)}`));
+  const ids = cells.map((_, i) => i);
+  const want = [...ids].sort((a, b) => Number(cells[a] === undefined) - Number(cells[b] === undefined) || compare(cells[a], cells[b]) || a - b);
+  assert.deepEqual(steps(sortRows(ids, [{ read: (id) => cells[id], dir: 1 }])), want);
+});
+
 test('random cells: the grid sorts like a comparison of two rows', () => {
   const pathsOf: string[][] = [['level'], ['n'], ['ms'], ['mixed'], ['big'], ['frac'], ['user'], ['loose'], ['nothing']];
   for (let seed = 500; seed < 530; seed++) {
@@ -312,7 +352,14 @@ test('random cells: the grid sorts like a comparison of two rows', () => {
       }
       return a - b;
     });
-    assert.deepEqual(steps(sortRows(ids, sorts)), want, `seed ${seed}`);
+    const turn = { same: new Uint8Array(0), gone: 0 };
+    assert.deepEqual(steps(sortRows(ids, sorts, turn)), want, `seed ${seed}`);
+    if (sorts.length === 1) {
+      const back = steps(sortRows(ids, [{ ...sorts[0], dir: -sorts[0].dir as 1 | -1 }]));
+      const turned = turnRows(want, turn);
+      assert.deepEqual(turned.ids, back, `seed ${seed}: turned around`);
+      assert.deepEqual(turnRows(back, turned.turn).ids, want, `seed ${seed}: and back`);
+    }
     const read = (id: number): Cell => getAt(recs[id], ['mixed']);
     const counts = new Map<string, number>();
     for (const id of ids) counts.set(valueKey(read(id)), (counts.get(valueKey(read(id))) ?? 0) + 1);
