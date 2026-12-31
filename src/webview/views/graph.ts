@@ -5,7 +5,7 @@ import { decodeSmartValue, formatDecodedSummary } from '../inspect';
 import { childKey, decodeKey, entriesHead, esc, isContainer, kindOf, pathToString, primClass, primText, sizeOf, stringifyPretty, summary, type JObj, type JVal } from '../json';
 import { icon } from '../icons';
 import { isTextQuery, stepIn } from '../model';
-import { pathOf } from '../query';
+import { placeOf } from '../query';
 
 const HEADER_H = 26;
 const ROW_H = 22;
@@ -449,8 +449,9 @@ export class GraphView implements View {
           try {
             const run = app.query.program.run(n.value);
             for (const o of run.outs) {
-              if (o.p !== undefined) {
-                const pk = pathOf(o.p).reduce<string>((acc, seg) => childKey(acc, seg), `L${n.line}|`);
+              const place = placeOf(o);
+              if (place) {
+                const pk = place.reduce<string>((acc, seg) => childKey(acc, seg), `L${n.line}|`);
                 treeHits.add(pk);
               }
             }

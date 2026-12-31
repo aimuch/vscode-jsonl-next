@@ -43,7 +43,7 @@ import {
 import { decodeSmartValue, renderMarkdownSafe, resolveAtPathKey, tryUnpackJsonString } from '../../src/webview/inspect';
 import { emitJsonSchema, emitPydantic, emitTypeScript, emitZod, inferSchema } from '../../src/webview/schema';
 import { buildTimeline, detectTimeColumn } from '../../src/webview/timeline';
-import { compactJson, compileJq, compileJsonPath, compileQuery, formatValue, pathOf } from '../../src/webview/query';
+import { compactJson, compileJq, compileJsonPath, compileQuery, formatValue, placeOf } from '../../src/webview/query';
 import { ByteStore, DocModel, K_ERROR, K_UNKNOWN, K_VALUE, lowerBound, matchesRecord, parseQuery, patchLines, stepIn, TreeSearch } from '../../src/webview/model';
 import { buildLines, countLines, lineText } from '../../src/webview/views/lines';
 import { childKey, compareNumbers, decodeKey, parseJson, parseNumLiteral, pathToJq, parsePath, RawNum, type JVal } from '../../src/webview/json';
@@ -407,7 +407,7 @@ const DOC = parseJson(`{"store":{"book":[
   "bicycle":{"color":"red","price":399}},"big":12345678901234567890,"a.b":{"c d":[1,2,3]}}`);
 
 const values = (src: string, doc: JVal = DOC) => compileJsonPath(src).run(doc).outs.map((o) => compactJson(o.v));
-const paths = (src: string, doc: JVal = DOC) => compileJsonPath(src).run(doc).outs.map((o) => JSON.stringify(pathOf(o.p ?? null)));
+const paths = (src: string, doc: JVal = DOC) => compileJsonPath(src).run(doc).outs.map((o) => JSON.stringify(placeOf(o) ?? []));
 const jq = (src: string, doc: JVal = DOC) => compileJq(src).run(doc).outs.map((o) => compactJson(o.v));
 
 test('JSONPath (RFC 9535): names, wildcards, descendants, indexes, slices, unions', () => {
@@ -471,7 +471,7 @@ test('jq: paths, pipes, select, comparisons, arithmetic, builtins', () => {
   assert.deepEqual(jq('[range(3)]'), ['[0,1,2]']);
   // Results keep their place in the document.
   const outs = compileJq('.store.book[] | select(.price > 20)').run(DOC).outs;
-  assert.deepEqual(outs.map((o) => pathOf(o.p ?? null)), [['store', 'book', 3]]);
+  assert.deepEqual(outs.map((o) => placeOf(o)), [['store', 'book', 3]]);
   assert.equal(compileJq('.price > 10').run({ price: 12 }).outs[0].p, undefined, 'a computed value has no place');
 });
 
@@ -785,7 +785,7 @@ test('jq: import and include read module files; input and inputs read the stream
   const stream = [{ n: 1 }, { n: 2 }, { n: 3 }].map((v, i) => ({ v: v as JVal, p: { up: null, k: i } }));
   assert.deepEqual(p.runWith?.(null, stream).outs.map((o) => o.v), [6]);
   const pick = compileJq('inputs | select(.n > 1)').runWith?.(null, stream).outs ?? [];
-  assert.deepEqual(pick.map((o) => pathOf(o.p ?? null)), [[1], [2]], 'records keep their place: they can be matches');
+  assert.deepEqual(pick.map((o) => placeOf(o)), [[1], [2]], 'records keep their place: they can be matches');
   assert.deepEqual(compileJq('input, input | .n').runWith?.(null, stream).outs.map((o) => o.v), [1, 2]);
   assert.throws(() => compileJq('input').runWith?.(null, []), /No more inputs/);
   assert.equal(compileJq('.a').usesInputs, false);

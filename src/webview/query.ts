@@ -2,10 +2,13 @@
 // Both read parsed values. Results keep their place in the document when they have one,
 // so the Formatted view can go to them.
 import { splitJsonValues } from '../shared/jsonText';
-import { compareNumbers, isContainer, nativeStringify, parseJson, parseNumLiteral, RawNum, type JObj, type JVal } from './json';
+import { breakDown, localZone, strftime, strptime, toSeconds } from './jqTime';
+import { compareNumbers, isContainer, isObj, nativeStringify, parseJson, parseNumLiteral, RawNum, type JObj, type JVal } from './json';
 
+/** A step of a path: a key, an index, or a part of an array ({"start":1,"end":null}, as jq writes it). */
+export type PathKey = string | number | JObj;
 /** The place of a value: a chain from the value up to the root (null). */
-export type PathLink = { readonly up: PathLink; readonly k: string | number } | null;
+export type PathLink = { readonly up: PathLink; readonly k: PathKey } | null;
 
 /** One result. `p` is undefined for a value that is computed (it has no place in the document). */
 export interface Out {
@@ -57,10 +60,17 @@ function spend(n = 1): void {
   if (activeExec.budget < 0) throw new LimitError();
 }
 
-export function pathOf(p: PathLink): (string | number)[] {
-  const out: (string | number)[] = [];
+function pathOf(p: PathLink): PathKey[] {
+  const out: PathKey[] = [];
   for (let x = p; x; x = x.up) out.push(x.k);
   return out.reverse();
+}
+
+/** Where a result is in the document; undefined for a computed value and for a part of an array. */
+export function placeOf(o: Out): (string | number)[] | undefined {
+  if (o.p === undefined) return undefined;
+  const path = pathOf(o.p);
+  return path.some((k) => typeof k === 'object') ? undefined : (path as (string | number)[]);
 }
 
 const val = (v: JVal): Out => {
@@ -68,7 +78,7 @@ const val = (v: JVal): Out => {
   return { v, p: undefined };
 };
 
-const child = (o: Out, k: string | number, v: JVal): Out => {
+const child = (o: Out, k: PathKey, v: JVal): Out => {
   spend();
   return { v, p: o.p === undefined ? undefined : { up: o.p, k } };
 };
@@ -97,7 +107,9 @@ export function compareValues(a: JVal, b: JVal): number {
     case 'boolean':
       return (a ? 1 : 0) - (b ? 1 : 0);
     case 'number':
-      return compareNumbers(a as number | RawNum, b as number | RawNum);
+      // nan is less than every number, itself included (so nan == nan is false).
+      if (Number.isNaN(a)) return -1;
+      return Number.isNaN(b) ? 1 : compareNumbers(a as number | RawNum, b as number | RawNum);
     case 'string':
       return (a as string) < (b as string) ? -1 : (a as string) > (b as string) ? 1 : 0;
     case 'array': {
@@ -128,7 +140,7 @@ export function compareValues(a: JVal, b: JVal): number {
 /** Compact JSON text. Numbers that JavaScript cannot hold keep their source text. */
 export function compactJson(v: JVal, depth = 0): string {
   if (v instanceof RawNum) return v.src;
-  if (v === null || typeof v !== 'object') return JSON.stringify(v);
+  if (v === null || typeof v !== 'object') return v === Infinity ? '1.7976931348623157e+308' : v === -Infinity ? '-1.7976931348623157e+308' : JSON.stringify(v);
   if (nativeStringify && depth === 0) {
     try {
       return JSON.stringify(v);
@@ -518,7 +530,7 @@ export function compileJsonPath(src: string): Program {
 
 /** A part of a string with `\(…)`: literal text, or the source of an expression. */
 type StrPart = string | { src: string; pos: number };
-type Tok = { t: 'num' | 'str' | 'istr' | 'fmt' | 'id' | 'field' | 'op' | 'var' | 'eof'; v: string | number | RawNum; pos: number; parts?: StrPart[] };
+type Tok = { t: 'num' | 'str' | 'istr' | 'fmt' | 'id' | 'field' | 'op' | 'var' | 'eof'; v: string | number | RawNum; pos: number; parts?: StrPart[]; line?: number };
 
 /** Variables and functions a filter can see (lexical scope: a linked list from the innermost). */
 interface Env {
@@ -529,7 +541,88 @@ type VarScope = { readonly name: string; readonly v: JVal; readonly up: VarScope
 type FuncScope = { readonly key: string; fn: FuncDef; readonly up: FuncScope } | null;
 /** A function from `def`, or a filter argument (a closure over the caller's scope). */
 type FuncDef = { params: string[]; body: F; env: Env } | { closure: F; env: Env };
-type F = (inp: Out, env: Env) => Out[];
+type Emit = (o: Out) => void;
+type Stream = (inp: Out, env: Env, emit: Emit) => void;
+/**
+ * A compiled filter: all its outputs at once. `s` gives them one at a time instead, for the filters that
+ * can make many (or endless) ones: limit, first, label … break and `inputs` stop as soon as they have enough.
+ */
+interface F {
+  (inp: Out, env: Env): Out[];
+  s?: Stream;
+}
+
+/** A filter from its streaming form. */
+function gen(s: Stream): F {
+  const f: F = (inp, env) => {
+    const out: Out[] = [];
+    s(inp, env, (o) => {
+      out.push(o);
+    });
+    return out;
+  };
+  f.s = s;
+  return f;
+}
+
+function run(f: F, inp: Out, env: Env, emit: Emit): void {
+  if (f.s) f.s(inp, env, emit);
+  else for (const o of f(inp, env)) emit(o);
+}
+
+/** `base`, then `step` for each of its outputs. */
+function chain(base: F, step: (o: Out) => Out[]): F {
+  const f: F = (inp, env) => base(inp, env).flatMap(step);
+  if (base.s)
+    f.s = (inp, env, emit) =>
+      run(base, inp, env, (o) => {
+        for (const x of step(o)) emit(x);
+      });
+  return f;
+}
+
+/** Thrown to leave a filter that has given enough. */
+class Stop {}
+
+/** The outputs of `f` until `take` returns false. */
+function pull(f: F, inp: Out, env: Env, take: (o: Out) => boolean): void {
+  const stop = new Stop();
+  try {
+    run(f, inp, env, (o) => {
+      if (!take(o)) throw stop;
+    });
+  } catch (e) {
+    if (e !== stop) throw e;
+  }
+}
+
+/** The outputs of `f`; an error that `f` itself makes goes to `failed`, one from what comes after it does not. */
+function guarded(f: F, inp: Out, env: Env, emit: Emit, failed: (e: QueryError) => void): void {
+  let after: unknown;
+  try {
+    run(f, inp, env, (o) => {
+      try {
+        emit(o);
+      } catch (e) {
+        after = e;
+        throw e;
+      }
+    });
+  } catch (e) {
+    if (e === after || !(e instanceof QueryError)) throw e;
+    failed(e);
+  }
+}
+
+/** Every combination of the outputs of `args`; the first one varies slowest (jq's `$name` parameters). */
+function combos(args: F[], inp: Out, env: Env): JVal[][] {
+  let out: JVal[][] = [[]];
+  for (const a of args) {
+    const vs = a(inp, env);
+    out = out.flatMap((head) => vs.map((o) => [...head, o.v]));
+  }
+  return out;
+}
 
 const EMPTY_ENV: Env = { vars: { name: 'ENV', v: {}, up: null }, funcs: null };
 
@@ -560,15 +653,13 @@ class JqError extends QueryError {
   }
 }
 
-/** break $label: carries the outputs made before it, so `label` can still emit them. */
-class BreakSignal extends Error {
-  constructor(
-    readonly label: symbol,
-    public partial: Out[],
-  ) {
-    super('break');
-  }
+/** break $label. */
+class BreakSignal {
+  constructor(readonly label: JVal) {}
 }
+
+/** halt: the results so far are all there is. */
+class HaltSignal {}
 
 function lex(s: string): Tok[] {
   const out: Tok[] = [];
@@ -619,6 +710,12 @@ function lex(s: string): Tok[] {
       i = j + 1;
       continue;
     }
+    const n = /^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/.exec(s.slice(i, i + 400));
+    if (n) {
+      out.push({ t: 'num', v: parseNumLiteral(n[0].replace(/^\./, '0.').replace(/\.(?!\d)/, '')), pos });
+      i += n[0].length;
+      continue;
+    }
     if (c === '.') {
       if (s[i + 1] === '.') {
         out.push({ t: 'op', v: '..', pos });
@@ -635,12 +732,6 @@ function lex(s: string): Tok[] {
       }
       continue;
     }
-    const n = /^\d+(\.\d+)?([eE][+-]?\d+)?/.exec(s.slice(i));
-    if (n) {
-      out.push({ t: 'num', v: parseNumLiteral(n[0]), pos });
-      i += n[0].length;
-      continue;
-    }
     // Names may be module-qualified: mod::name.
     const id = /^[A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_][A-Za-z0-9_]*)*/.exec(s.slice(i));
     if (id) {
@@ -651,8 +742,7 @@ function lex(s: string): Tok[] {
     if (c === '$') {
       const m = /^\$([A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_][A-Za-z0-9_]*)*)/.exec(s.slice(i));
       if (!m) return fail('a variable name is expected');
-      if (m[1] === '__loc__') return fail('$__loc__ is not supported');
-      out.push({ t: 'var', v: m[1], pos });
+      out.push({ t: 'var', v: m[1], pos, line: s.slice(0, pos).split('\n').length });
       i += m[0].length;
       continue;
     }
@@ -717,7 +807,7 @@ function skipString(s: string, from: number): number {
 
 // ---------- formats: @text, @json, @csv, @tsv, @html, @uri, @sh, @base64, @base64d, @base32, @base32d ----------
 
-const FORMATS = new Set(['text', 'json', 'csv', 'tsv', 'html', 'uri', 'sh', 'base64', 'base64d', 'base32', 'base32d']);
+const FORMATS = new Set(['text', 'json', 'csv', 'tsv', 'html', 'uri', 'urid', 'sh', 'base64', 'base64d', 'base32', 'base32d']);
 const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 
 function bytesToBinary(bytes: Uint8Array): string {
@@ -745,6 +835,12 @@ export function formatValue(name: string, v: JVal): string {
       return Array.from(new TextEncoder().encode(text))
         .map((b) => (/[A-Za-z0-9\-_.~]/.test(String.fromCharCode(b)) ? String.fromCharCode(b) : `%${b.toString(16).toUpperCase().padStart(2, '0')}`))
         .join('');
+    case 'urid':
+      try {
+        return decodeURIComponent(text);
+      } catch {
+        return jqFail(`${compactJson(v)} is not a valid uri encoding`);
+      }
     case 'csv':
       if (!Array.isArray(v)) return jqFail(`${typeName(v)} cannot be csv-formatted, only an array can be`);
       return v.map((x) => (typeof x === 'string' ? `"${x.replace(/"/g, '""')}"` : scalar(x, 'csv'))).join(',');
@@ -815,13 +911,37 @@ function field(name: string): (o: Out) => Out[] {
   };
 }
 
+/** The bounds of a part of a list with `len` items. */
+function sliceRange(len: number, start: JVal, end: JVal): [number, number] {
+  const at = (x: JVal, none: number, round: (n: number) => number) => {
+    if (x === null) return none;
+    if (typeName(x) !== 'number') return jqFail('the start and end of a slice must be numbers');
+    const n = num(x);
+    return Math.max(0, Math.min(len, round(n < 0 ? len + n : n)));
+  };
+  const s = at(start, 0, Math.floor);
+  return [s, Math.max(s, at(end, len, Math.ceil))];
+}
+
+function sliceOf(v: JVal, start: JVal, end: JVal): JVal {
+  if (v === null) return null;
+  if (typeof v === 'string') {
+    const cps = Array.from(v);
+    return cps.slice(...sliceRange(cps.length, start, end)).join('');
+  }
+  if (!Array.isArray(v)) return jqFail(`cannot slice ${typeName(v)}`);
+  return v.slice(...sliceRange(v.length, start, end));
+}
+
 function indexBy(o: Out, k: JVal): Out[] {
   const v = o.v;
+  if (Array.isArray(k) && Array.isArray(v)) return [val(findIndices(v, k))];
+  if (isObj(k)) return [child(o, k, sliceOf(v, k.start ?? null, k.end ?? null))];
   if (typeof k === 'string') return field(k)(o);
   if (typeof k === 'number' || k instanceof RawNum) {
-    if (v === null) return [val(null)];
-    if (!Array.isArray(v)) return jqFail(`cannot index ${typeName(v)} with a number`);
     const n = Math.floor(num(k));
+    if (v === null) return [child(o, n, null)];
+    if (!Array.isArray(v)) return jqFail(`cannot index ${typeName(v)} with a number`);
     const i = n < 0 ? v.length + n : n;
     return [i >= 0 && i < v.length ? child(o, i, v[i]) : child(o, i, null)];
   }
@@ -931,12 +1051,15 @@ function mergeObjects(a: JObj, b: JObj, depth = 0): JObj {
   return out;
 }
 
-function getPath(v: JVal, path: (string | number)[]): JVal {
+function getPath(v: JVal, path: PathKey[]): JVal {
   for (const k of path) {
     if (v === null) return null;
     if (typeof k === 'number') {
       if (!Array.isArray(v)) return jqFail(`cannot index ${typeName(v)} with a number`);
-      v = v[k < 0 ? v.length + k : k] ?? null;
+      const at = Math.floor(k);
+      v = v[at < 0 ? v.length + at : at] ?? null;
+    } else if (typeof k === 'object') {
+      v = sliceOf(v, k.start ?? null, k.end ?? null);
     } else {
       if (!isContainer(v) || Array.isArray(v)) return jqFail(`cannot index ${typeName(v)} with "${k}"`);
       v = Object.prototype.hasOwnProperty.call(v, k) ? (v as JObj)[k] : null;
@@ -946,13 +1069,21 @@ function getPath(v: JVal, path: (string | number)[]): JVal {
 }
 
 /** A copy of `v` with `x` at `path` (containers on the way are copied; null becomes one). */
-function setPath(v: JVal, path: (string | number)[], x: JVal, i = 0): JVal {
+function setPath(v: JVal, path: PathKey[], x: JVal, i = 0): JVal {
   if (i === path.length) return x;
   const k = path[i];
+  if (typeof k === 'object') {
+    if (v !== null && !Array.isArray(v)) return jqFail(`cannot update a slice of ${typeName(v)}`);
+    const list = (v ?? []) as JVal[];
+    const [s, e] = sliceRange(list.length, k.start ?? null, k.end ?? null);
+    const part = setPath(v === null ? null : list.slice(s, e), path, x, i + 1);
+    if (!Array.isArray(part)) return jqFail('a slice of an array can only be assigned another array');
+    return [...list.slice(0, s), ...part, ...list.slice(e)];
+  }
   if (typeof k === 'number') {
     if (v !== null && !Array.isArray(v)) return jqFail(`cannot index ${typeName(v)} with a number`);
     const arr = v === null ? [] : (v as JVal[]).slice();
-    const at = k < 0 ? arr.length + k : k;
+    const at = k < 0 ? arr.length + Math.floor(k) : Math.floor(k);
     if (at < 0) return jqFail('out of bounds negative array index');
     while (arr.length < at) arr.push(null);
     arr[at] = setPath(at < arr.length ? arr[at] : null, path, x, i + 1);
@@ -966,9 +1097,9 @@ function setPath(v: JVal, path: (string | number)[], x: JVal, i = 0): JVal {
 }
 
 /** A copy of `v` without the values at `paths` (grouped by parent, deepest first, deduplicated). */
-function delPaths(v: JVal, paths: (string | number)[][]): JVal {
+function delPaths(v: JVal, paths: PathKey[][]): JVal {
   if (!paths.length) return v;
-  const groups = new Map<string, { parentPath: (string | number)[]; keys: (string | number)[] }>();
+  const groups = new Map<string, { parentPath: PathKey[]; keys: PathKey[] }>();
   for (const p of paths) {
     if (!p.length) return null;
     const parentPath = p.slice(0, -1);
@@ -988,6 +1119,11 @@ function delPaths(v: JVal, paths: (string | number)[][]): JVal {
     if (Array.isArray(parent)) {
       const drop = new Set<number>();
       for (const k of g.keys) {
+        if (typeof k === 'object') {
+          const [s, e] = sliceRange(parent.length, k.start ?? null, k.end ?? null);
+          for (let at = s; at < e; at++) drop.add(at);
+          continue;
+        }
         if (typeof k !== 'number') return jqFail('cannot delete a string key from an array');
         const at = k < 0 ? parent.length + k : k;
         if (at >= 0 && at < parent.length) drop.add(at);
@@ -1009,8 +1145,14 @@ function delPaths(v: JVal, paths: (string | number)[][]): JVal {
 }
 
 /** The paths a filter points at, relative to its input. A computed value has none: an error. */
-function pathsOf(f: F, inp: Out, env: Env): (string | number)[][] {
+function pathsOf(f: F, inp: Out, env: Env): PathKey[][] {
   return f({ v: inp.v, p: null }, env).map((o) => (o.p === undefined ? jqFail('invalid path expression') : pathOf(o.p)));
+}
+
+/** A path that a query gives as a value: ["a", 0, {"start":1,"end":null}]. */
+function pathArg(v: JVal): PathKey[] {
+  if (!Array.isArray(v)) return jqFail('a path must be an array');
+  return v.map((k) => (typeof k === 'string' ? k : typeName(k) === 'number' ? num(k) : isObj(k) ? k : jqFail(`${typeName(k)} cannot be in a path`)));
 }
 
 function lookupVar(env: Env, name: string): JVal {
@@ -1023,12 +1165,15 @@ function lookupFunc(env: Env, key: string): FuncDef {
   return jqFail(`${key} is not defined`);
 }
 
-function callUser(def: FuncDef, args: F[], inp: Out, caller: Env): Out[] {
+function callUser(def: FuncDef, args: F[], inp: Out, caller: Env, emit: Emit): void {
   spend();
   if (activeExec.depth >= MAX_DEPTH) throw new LimitError();
   activeExec.depth++;
   try {
-    if ('closure' in def) return def.closure(inp, def.env);
+    if ('closure' in def) {
+      run(def.closure, inp, def.env, emit);
+      return;
+    }
     // Each argument: a filter (a closure over the caller's scope), or $name: one call per value.
     let envs: Env[] = [def.env];
     def.params.forEach((p, i) => {
@@ -1044,7 +1189,7 @@ function callUser(def: FuncDef, args: F[], inp: Out, caller: Env): Out[] {
         );
       } else envs = envs.map((e) => ({ vars: e.vars, funcs: { key: `${p}/0`, fn: { closure: a, env: caller }, up: e.funcs } }));
     });
-    return envs.flatMap((e) => def.body(inp, e));
+    for (const e of envs) run(def.body, inp, e, emit);
   } finally {
     activeExec.depth--;
   }
@@ -1112,44 +1257,32 @@ class JqParser {
       this.i++;
       this.expect('|');
       const body = this.scoped([name], [], () => this.pipe());
-      return (inp, env) => {
-        const id = Symbol(name);
+      return gen((inp, env, emit) => {
+        const id = [name]; // its identity is the label
         try {
-          return body(inp, { vars: { name, v: id as unknown as JVal, up: env.vars }, funcs: env.funcs });
+          run(body, inp, { vars: { name, v: id, up: env.vars }, funcs: env.funcs }, emit);
         } catch (e) {
-          if (e instanceof BreakSignal && e.label === id) return e.partial;
-          throw e;
+          if (!(e instanceof BreakSignal) || e.label !== id) throw e;
         }
-      };
+      });
     }
     const l = this.comma();
     if (!this.op('|')) return l;
     this.i++;
     const r = this.pipe();
-    return (inp, env) => {
-      const out: Out[] = [];
-      for (const x of l(inp, env)) {
-        try {
-          for (const y of r(x, env)) out.push(y);
-        } catch (e) {
-          if (e instanceof BreakSignal) e.partial = [...out, ...e.partial];
-          throw e;
-        }
-      }
-      return out;
-    };
+    return gen((inp, env, emit) => run(l, inp, env, (x) => run(r, x, env, emit)));
   }
 
   /** def name: body;  def name(f; $x): body;  — then the rest of the pipe sees it. */
   private def(): F {
     const { key, params, body } = this.defItem();
     const rest = this.scoped([], [key], () => this.pipe());
-    return (inp, env) => {
+    return gen((inp, env, emit) => {
       const scope: { key: string; fn: FuncDef; up: FuncScope } = { key, fn: { closure: () => [], env }, up: env.funcs };
       const inner: Env = { vars: env.vars, funcs: scope };
       scope.fn = { params, body, env: inner };
-      return rest(inp, inner);
-    };
+      run(rest, inp, inner, emit);
+    });
   }
 
   /** The definitions of a module: `def …;` to the end. Each one sees the ones before it and itself. */
@@ -1252,7 +1385,7 @@ class JqParser {
     }
   }
 
-  private defItem(): { key: string; params: string[]; body: F } {
+  defItem(): { key: string; params: string[]; body: F } {
     this.i++;
     if (!this.is('id')) this.fail('a function name is expected');
     const name = this.peek().v as string;
@@ -1285,15 +1418,10 @@ class JqParser {
       this.i++;
       const a = f;
       const b = this.alt();
-      f = (inp, env) => {
-        const first = a(inp, env);
-        try {
-          return [...first, ...b(inp, env)];
-        } catch (e) {
-          if (e instanceof BreakSignal) e.partial = [...first, ...e.partial];
-          throw e;
-        }
-      };
+      f = gen((inp, env, emit) => {
+        run(a, inp, env, emit);
+        run(b, inp, env, emit);
+      });
     }
     return f;
   }
@@ -1304,16 +1432,18 @@ class JqParser {
       this.i++;
       const a = f;
       const b = this.assign();
-      f = (inp, env) => {
-        let outs: Out[];
-        try {
-          outs = a(inp, env).filter((o) => truthy(o.v));
-        } catch (e) {
-          if (e instanceof LimitError || e instanceof BreakSignal) throw e;
-          outs = [];
-        }
-        return outs.length ? outs : b(inp, env);
-      };
+      f = gen((inp, env, emit) => {
+        let any = false;
+        const some: Emit = (o) => {
+          if (!truthy(o.v)) return;
+          any = true;
+          emit(o);
+        };
+        guarded(a, inp, env, some, (e) => {
+          if (any) throw e;
+        });
+        if (!any) run(b, inp, env, emit);
+      });
     }
     return f;
   }
@@ -1328,7 +1458,7 @@ class JqParser {
     if (op === '|=') {
       return (inp, env) => {
         let v = inp.v;
-        const drop: (string | number)[][] = [];
+        const drop: PathKey[][] = [];
         for (const p of pathsOf(lhs, inp, env)) {
           const outs = rhs(val(getPath(v, p)), env);
           if (outs.length) v = setPath(v, p, outs[0].v);
@@ -1424,26 +1554,19 @@ class JqParser {
         const g = field(this.peek().v as string);
         this.i++;
         const base = f;
-        f = (inp, env) => base(inp, env).flatMap(g);
+        f = chain(base, g);
       } else if (this.op('.') && this.peek(1).t === 'str') {
         this.i++;
         const g = field(this.peek().v as string);
         this.i++;
         const base = f;
-        f = (inp, env) => base(inp, env).flatMap(g);
+        f = chain(base, g);
       } else if (this.op('[')) {
         f = this.bracket(f);
       } else if (this.op('?')) {
         this.i++;
         const g = f;
-        f = (inp, env) => {
-          try {
-            return g(inp, env);
-          } catch (e) {
-            if (e instanceof LimitError || e instanceof BreakSignal) throw e;
-            return [];
-          }
-        };
+        f = gen((inp, env, emit) => guarded(g, inp, env, emit, () => undefined));
       } else if (allowAs && this.is('id', 'as')) {
         this.i++;
         const names: string[] = [];
@@ -1451,20 +1574,23 @@ class JqParser {
         this.expect('|');
         const body = this.scoped(names, [], () => this.pipe());
         const source = f;
-        if (patterns.length === 1) return (inp, env) => source(inp, env).flatMap((o) => body(inp, { vars: patterns[0](o.v, env.vars), funcs: env.funcs }));
+        if (patterns.length === 1)
+          return gen((inp, env, emit) => run(source, inp, env, (o) => run(body, inp, { vars: patterns[0](o.v, env.vars), funcs: env.funcs }, emit)));
         // `?//`: every variable of every pattern exists (null when its pattern did not set it). An error
         // in a pattern or in the body moves on to the next pattern; the last one's error stays.
         const unset = (vars: VarScope) => names.reduce<VarScope>((acc, name) => ({ name, v: null, up: acc }), vars);
-        return (inp, env) =>
-          source(inp, env).flatMap((o) => {
-            for (let k = 0; ; k++) {
-              try {
-                return body(inp, { vars: patterns[k](o.v, unset(env.vars)), funcs: env.funcs });
-              } catch (e) {
-                if (k === patterns.length - 1 || e instanceof LimitError || e instanceof BreakSignal || !(e instanceof QueryError)) throw e;
-              }
-            }
-          });
+        return gen((inp, env, emit) =>
+          run(source, inp, env, (o) => {
+            const attempt = (k: number): void => {
+              const bound: F = gen((_i, _e, give) => run(body, inp, { vars: patterns[k](o.v, unset(env.vars)), funcs: env.funcs }, give));
+              guarded(bound, inp, env, emit, (e) => {
+                if (k === patterns.length - 1) throw e;
+                attempt(k + 1);
+              });
+            };
+            attempt(0);
+          }),
+        );
       } else return f;
     }
   }
@@ -1539,32 +1665,20 @@ class JqParser {
     this.expect('[');
     if (this.op(']')) {
       this.i++;
-      return (inp, env) => base(inp, env).flatMap(iterate);
+      return chain(base, iterate);
     }
     const lo = this.op(':') ? null : this.pipe();
     if (this.op(':')) {
       this.i++;
       const hi = this.op(']') ? null : this.pipe();
       this.expect(']');
-      const bound = (g: F | null, inp: Out, env: Env) => (g ? g(inp, env).map((o) => (o.v === null ? null : num(o.v))) : [null]);
+      const bound = (g: F | null, inp: Out, env: Env): JVal[] => (g ? g(inp, env).map((o) => o.v) : [null]);
       return (inp, env) =>
         base(inp, env).flatMap((b) =>
-          bound(lo, inp, env).flatMap((x) =>
-            bound(hi, inp, env).map((y) => {
-              const v = b.v;
-              if (v === null) return val(null);
-              if (typeof v !== 'string' && !Array.isArray(v)) return jqFail(`cannot slice ${typeName(v)}`);
-              if (typeof v === 'string') {
-                const cps = Array.from(v);
-                const len = cps.length;
-                const s = x === null ? 0 : Math.max(0, Math.min(len, Math.floor(x < 0 ? len + x : x)));
-                const e = y === null ? len : Math.max(0, Math.min(len, Math.ceil(y < 0 ? len + y : y)));
-                return val(cps.slice(s, Math.max(s, e)).join(''));
-              }
-              const len = v.length;
-              const s = x === null ? 0 : Math.max(0, Math.min(len, Math.floor(x < 0 ? len + x : x)));
-              const e = y === null ? len : Math.max(0, Math.min(len, Math.ceil(y < 0 ? len + y : y)));
-              return val(v.slice(s, Math.max(s, e)) as JVal);
+          bound(hi, inp, env).flatMap((end) =>
+            bound(lo, inp, env).map((start) => {
+              const v = sliceOf(b.v, start, end);
+              return typeof b.v === 'string' ? val(v) : child(b, { start, end }, v);
             }),
           ),
         );
@@ -1611,6 +1725,7 @@ class JqParser {
     if (k.t === 'var') {
       this.i++;
       const name = k.v as string;
+      if (name === '__loc__') return () => [val({ file: '<top-level>', line: k.line ?? 1 })];
       if (!this.vars.includes(name)) this.fail(`$${name} is not defined`);
       return (_inp, env) => [val(lookupVar(env, name))];
     }
@@ -1641,7 +1756,13 @@ class JqParser {
           }
           const f = this.pipe();
           this.expect(']');
-          return (inp, env) => [val(f(inp, env).map((o) => o.v))];
+          return (inp, env) => {
+            const out: JVal[] = [];
+            run(f, inp, env, (o) => {
+              out.push(o.v);
+            });
+            return [val(out)];
+          };
         }
         case '{':
           return this.object();
@@ -1664,7 +1785,7 @@ class JqParser {
         if (!this.is('var') || !this.vars.includes(label)) this.fail('break needs a $label in scope');
         this.i++;
         return (_inp, env) => {
-          throw new BreakSignal(lookupVar(env, label) as unknown as symbol, []);
+          throw new BreakSignal(lookupVar(env, label));
         };
       }
       if (name === 'import' || name === 'include' || name === 'module') this.fail(`${name} must come first in the query`);
@@ -1683,7 +1804,7 @@ class JqParser {
       }
       const key = `${name}/${args.length}`;
       // A function the query defined (or a filter parameter) wins over a builtin.
-      if (this.funcs.includes(key)) return (inp, env) => callUser(lookupFunc(env, key), args, inp, env);
+      if (this.funcs.includes(key)) return gen((inp, env, emit) => callUser(lookupFunc(env, key), args, inp, env, emit));
       return builtin(name, args, (msg) => this.fail(msg));
     }
     this.fail(k.t === 'eof' ? 'the query ends too soon' : `unexpected '${k.v}'`);
@@ -1756,26 +1877,26 @@ class JqParser {
       return (inp, env) =>
         init(inp, env).map((start) => {
           let acc: JVal = start.v;
-          for (const x of source(inp, env)) {
+          run(source, inp, env, (x) => {
             const outs = update(val(acc), { vars: pattern(x.v, env.vars), funcs: env.funcs });
             acc = outs.length ? outs[outs.length - 1].v : null;
-          }
+          });
           return val(acc);
         });
     }
-    return (inp, env) =>
-      init(inp, env).flatMap((start) => {
-        const out: Out[] = [];
+    return gen((inp, env, emit) =>
+      run(init, inp, env, (start) => {
         let state: JVal = start.v;
-        for (const x of source(inp, env)) {
+        run(source, inp, env, (x) => {
           const e2: Env = { vars: pattern(x.v, env.vars), funcs: env.funcs };
-          for (const u of update(val(state), e2)) {
+          run(update, val(state), e2, (u) => {
             state = u.v;
-            for (const o of extract ? extract(val(state), e2) : [val(state)]) out.push(o);
-          }
-        }
-        return out;
-      });
+            if (extract) run(extract, val(state), e2, emit);
+            else emit(val(state));
+          });
+        });
+      }),
+    );
   }
 
   /** try E  ·  try E catch F  (F gets the error message, or the value given to error) */
@@ -1787,14 +1908,11 @@ class JqParser {
       this.i++;
       handler = this.postfix();
     }
-    return (inp, env) => {
-      try {
-        return body(inp, env);
-      } catch (e) {
-        if (e instanceof LimitError || e instanceof BreakSignal || !(e instanceof QueryError)) throw e;
-        return handler ? handler(val(e instanceof JqError ? e.value : e.message), env) : [];
-      }
-    };
+    return gen((inp, env, emit) =>
+      guarded(body, inp, env, emit, (e) => {
+        if (handler) run(handler, val(e instanceof JqError ? e.value : e.message), env, emit);
+      }),
+    );
   }
 
   private ifThen(): F {
@@ -1803,17 +1921,18 @@ class JqParser {
     this.keyword('then');
     const yes = this.pipe();
     let no: F = (inp) => [inp];
+    const branch = (other: F) => gen((inp, env, emit) => run(cond, inp, env, (c) => run(truthy(c.v) ? yes : other, inp, env, emit)));
     if (this.is('id', 'elif')) {
       this.toks[this.i] = { ...this.peek(), v: 'if' };
       no = this.ifThen();
-      return (inp, env) => cond(inp, env).flatMap((c) => (truthy(c.v) ? yes(inp, env) : no(inp, env)));
+      return branch(no);
     }
     if (this.is('id', 'else')) {
       this.i++;
       no = this.pipe();
     }
     this.keyword('end');
-    return (inp, env) => cond(inp, env).flatMap((c) => (truthy(c.v) ? yes(inp, env) : no(inp, env)));
+    return branch(no);
   }
 
   private object(): F {
@@ -1872,6 +1991,123 @@ class JqParser {
       return acc.map((o) => val(o));
     };
   }
+}
+
+/** The number of items for limit, skip and nth. */
+function count(v: JVal, name: string): number {
+  if (typeName(v) !== 'number') return jqFail(`${name} needs a number`);
+  return num(v) < 0 ? jqFail(`${name} doesn't support negative count`) : Math.floor(num(v));
+}
+
+/** The first `left` outputs; the filter is not asked for more. */
+function take(f: F, inp: Out, env: Env, left: number, emit: Emit): void {
+  const stop = new Stop();
+  try {
+    run(f, inp, env, (o) => {
+      emit(o);
+      if (--left <= 0) throw stop;
+    });
+  } catch (e) {
+    if (e !== stop) throw e;
+  }
+}
+
+/** Visits a value and what `push` adds for it, depth first, without using the call stack. */
+function walkOut(start: Out, visit: (x: Out, push: (next: Out[]) => void) => void): void {
+  const stack: Out[] = [start];
+  while (stack.length) {
+    spend();
+    visit(stack.pop() as Out, (next) => {
+      for (let i = next.length - 1; i >= 0; i--) stack.push(next[i]);
+    });
+  }
+}
+
+function timeArg(v: JVal, name: string): number[] {
+  if (!Array.isArray(v) || !v.length || v.some((x) => typeName(x) !== 'number')) return jqFail(`${name} needs a time: a number, or an array as gmtime makes it`);
+  return v.map(num);
+}
+
+/** The exponent of a number: 2^e <= |x| < 2^(e+1). */
+function exponent(x: number): number {
+  const a = Math.abs(x);
+  let e = Math.floor(Math.log2(a));
+  if (2 ** e > a) e--;
+  else if (2 ** (e + 1) <= a) e++;
+  return e;
+}
+
+const special = (x: number) => x === 0 || !Number.isFinite(x);
+const halfEven = (x: number) => (Math.abs(x % 1) === 0.5 ? 2 * Math.round(x / 2) : Math.round(x));
+const scale = (x: number, e: number) => x * 2 ** e;
+const remainder = (x: number, y: number) => x - y * halfEven(x / y);
+
+/** The functions on numbers. */
+const MATH = new Map<string, (...x: number[]) => JVal>([
+  ...(['floor', 'ceil', 'sqrt', 'cbrt', 'trunc', 'sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'sinh', 'cosh', 'tanh', 'asinh', 'acosh', 'atanh', 'exp', 'expm1', 'log', 'log2', 'log10', 'log1p'] as const).map(
+    (k): [string, (x: number) => number] => [`${k}/0`, Math[k]],
+  ),
+  ['fabs/0', Math.abs],
+  ['round/0', (x) => Math.sign(x) * Math.round(Math.abs(x))],
+  ['rint/0', halfEven],
+  ['nearbyint/0', halfEven],
+  ['exp2/0', (x) => 2 ** x],
+  ['exp10/0', (x) => 10 ** x],
+  ['pow10/0', (x) => 10 ** x],
+  ['significand/0', (x) => (special(x) ? x : x / 2 ** exponent(x))],
+  ['logb/0', (x) => (x === 0 ? -Infinity : special(x) ? Math.abs(x) : exponent(x))],
+  ['frexp/0', (x) => (special(x) ? [x, 0] : [x / 2 ** (exponent(x) + 1), exponent(x) + 1])],
+  ['modf/0', (x) => [Math.abs(x) === Infinity ? 0 : x % 1, Math.trunc(x)]],
+  ['pow/2', Math.pow],
+  ['atan2/2', Math.atan2],
+  ['hypot/2', Math.hypot],
+  ['fmin/2', Math.min],
+  ['fmax/2', Math.max],
+  ['fmod/2', (x, y) => x % y],
+  ['fdim/2', (x, y) => Math.max(0, x - y)],
+  ['copysign/2', (x, y) => (y < 0 || Object.is(y, -0) ? -Math.abs(x) : Math.abs(x))],
+  ['drem/2', remainder],
+  ['remainder/2', remainder],
+  ['ldexp/2', scale],
+  ['scalb/2', scale],
+  ['scalbln/2', scale],
+  ['fma/3', (x, y, z) => x * y + z],
+]);
+
+/** Functions written in jq itself, compiled when a query first uses them. */
+const LIBRARY = `
+def todate: strftime("%Y-%m-%dT%H:%M:%SZ");
+def todateiso8601: todate;
+def fromdateiso8601: strptime("%Y-%m-%dT%H:%M:%SZ") | mktime;
+def fromdate: fromdateiso8601;
+def walk(f): def w: if type == "object" then map_values(w) elif type == "array" then map(w) else . end | f; w;
+def pick(paths): . as $top | reduce path(paths) as $p (null; setpath($p; $top | getpath($p)));
+def IN(s): any(s == .; .);
+def IN(source; s): any(source == s; .);
+def JOIN($index; key): [.[] | [., $index[key]]];
+def JOIN($index; source; key): source | [., $index[key]];
+def JOIN($index; source; key; join): source | [., $index[key]] | join;
+def combinations: def c: if length == 0 then [] else .[0][] as $x | (.[1:] | c) as $rest | [$x] + $rest end; c;
+def combinations(n): . as $set | [range(n)] | map($set) | combinations;
+def truncate_stream(stream): . as $n | null | stream | if (.[0] | length) > $n then setpath([0]; .[0][$n:]) else empty end;
+def finites: select(isfinite);
+def normals: select(isnormal);
+def toarray: if type == "array" then . else [.] end;
+def halt_error: error;
+def halt_error($code): error;
+`;
+let libraryDefs: Map<string, FuncDef> | null = null;
+
+function library(key: string): FuncDef | undefined {
+  if (!libraryDefs) {
+    const defs = (libraryDefs = new Map<string, FuncDef>());
+    const p = new JqParser(lex(LIBRARY));
+    while (!p.is('eof')) {
+      const d = p.defItem();
+      defs.set(d.key, { params: d.params, body: d.body, env: EMPTY_ENV });
+    }
+  }
+  return libraryDefs.get(key);
 }
 
 function builtin(name: string, args: F[], fail: (msg: string) => never): F {
@@ -1956,19 +2192,30 @@ function builtin(name: string, args: F[], fail: (msg: string) => never): F {
         return [val(out)];
       };
     case 'add':
+      if (n === 1)
+        return (inp, env) => {
+          let acc: JVal = null;
+          run(args[0], inp, env, (o) => {
+            acc = arith('+', acc, o.v);
+          });
+          return [val(acc)];
+        };
       return map1((v) => {
         const xs = isContainer(v) ? (Array.isArray(v) ? v : Object.values(v)) : v === null ? [] : jqFail(`cannot add up ${typeName(v)}`);
         return xs.length ? xs.reduce((a, b) => arith('+', a, b)) : null;
       });
     case 'any':
     case 'all': {
+      // any(source; condition): stops at the first output that settles it.
       const every = name === 'all';
-      if (n === 0) return map1((v) => (every ? arr(v, name).every(truthy) : arr(v, name).some(truthy)));
-      want(1);
+      const items: F = n === 2 ? args[0] : iterate;
+      const cond: F = n === 0 ? (o) => [o] : args[n - 1];
+      if (n > 2) want(2);
       return (inp, env) => {
-        const kids = iterate(inp);
-        const ok = (c: Out) => args[0](c, env).some((o) => truthy(o.v));
-        return [val(every ? kids.every(ok) : kids.some(ok))];
+        let settled = false;
+        const test: F = gen((_i, _e, emit) => run(items, inp, env, (x) => run(cond, x, env, emit)));
+        pull(test, inp, env, (o) => !(settled = truthy(o.v) !== every));
+        return [val(settled !== every)];
       };
     }
     case 'min':
@@ -2022,26 +2269,63 @@ function builtin(name: string, args: F[], fail: (msg: string) => never): F {
         return outs.length ? [name === 'first' ? outs[0] : outs[outs.length - 1]] : [];
       };
     case 'limit':
+    case 'skip':
       want(2);
-      return (inp, env) => args[0](inp, env).flatMap((k) => args[1](inp, env).slice(0, Math.max(0, num(k.v))));
-    case 'range':
-      if (n !== 1 && n !== 2) fail(`unknown function range/${n}`);
+      return gen((inp, env, emit) =>
+        run(args[0], inp, env, (k) => {
+          let left = count(k.v, name);
+          if (name === 'skip') return run(args[1], inp, env, (o) => (left > 0 ? void left-- : emit(o)));
+          if (left > 0) take(args[1], inp, env, left, emit);
+        }),
+      );
+    case 'nth':
+      if (n === 1) return (inp, env) => args[0](inp, env).flatMap((k) => indexBy(inp, k.v));
+      want(2);
+      return gen((inp, env, emit) =>
+        run(args[0], inp, env, (k) => {
+          const at = count(k.v, name);
+          let i = 0;
+          take(args[1], inp, env, at + 1, (o) => (i++ === at ? emit(o) : undefined));
+        }),
+      );
+    case 'isempty':
+      want(1);
       return (inp, env) => {
-        const [lo, hi] = n === 1 ? [0, num(args[0](inp, env)[0]?.v ?? 0)] : [num(args[0](inp, env)[0]?.v ?? 0), num(args[1](inp, env)[0]?.v ?? 0)];
-        const out: Out[] = [];
-        for (let i = lo; i < hi; i++) out.push(val(i));
-        return out;
+        let none = true;
+        pull(args[0], inp, env, () => (none = false));
+        return [val(none)];
       };
-    case 'floor':
-    case 'ceil':
-    case 'round':
-    case 'fabs':
-    case 'sqrt':
-      return map1((v) => {
-        if (typeName(v) !== 'number') return jqFail(`${typeName(v)} is not a number`);
-        const x = num(v);
-        return name === 'floor' ? Math.floor(x) : name === 'ceil' ? Math.ceil(x) : name === 'round' ? Math.round(x) : name === 'fabs' ? Math.abs(x) : Math.sqrt(x);
+    case 'range':
+      if (n < 1 || n > 3) fail(`unknown function range/${n}`);
+      return gen((inp, env, emit) => {
+        for (const bounds of combos(args, inp, env)) {
+          if (bounds.some((b) => typeName(b) !== 'number')) jqFail('range needs numbers');
+          const [lo, hi, by] = n === 1 ? [0, num(bounds[0]), 1] : [num(bounds[0]), num(bounds[1]), n === 3 ? num(bounds[2]) : 1];
+          for (let i = lo; by > 0 ? i < hi : by < 0 && i > hi; i += by) emit(val(i));
+        }
       });
+    case 'repeat':
+      // As both jq 1.7 and 1.8 do: f of the same input, again and again.
+      want(1);
+      return gen((inp, env, emit) => {
+        for (;;) {
+          spend();
+          run(args[0], inp, env, emit);
+        }
+      });
+    case 'while':
+    case 'until':
+      want(2);
+      return gen((inp, env, emit) =>
+        walkOut(inp, (x, push) => {
+          for (const c of args[0](x, env)) {
+            if (truthy(c.v) === (name === 'while')) {
+              if (name === 'while') emit(x);
+              push(args[1](x, env));
+            } else if (name === 'until') emit(x);
+          }
+        }),
+      );
     case 'tostring':
       return map1((v) => (typeof v === 'string' ? v : compactJson(v)));
     case 'tojson':
@@ -2057,10 +2341,15 @@ function builtin(name: string, args: F[], fail: (msg: string) => never): F {
     case 'tonumber':
       return map1((v) => {
         if (typeName(v) === 'number') return v;
-        const s = stringArg(v, 'tonumber').trim();
-        const x = Number(s);
-        return !s || Number.isNaN(x) ? jqFail(`cannot parse "${v}" as a number`) : parseNumLiteral(s);
+        const text = stringArg(v, 'tonumber');
+        if (text === 'nan') return Number.NaN;
+        const m = /^([+-]?)(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.exec(text);
+        if (!m) return jqFail(`cannot parse ${JSON.stringify(text)} as a number`);
+        const digits = m[2].replace(/^0+(?=\d)/, '').replace(/^\./, '0.').replace(/\.$/, '');
+        return parseNumLiteral(`${m[1] === '-' ? '-' : ''}${digits}${m[3] ?? ''}`);
       });
+    case 'toboolean':
+      return map1((v) => (typeof v === 'boolean' ? v : v === 'true' ? true : v === 'false' ? false : jqFail(`${compactJson(v)} cannot be parsed as a boolean`)));
     case 'ascii_downcase':
     case 'ascii_upcase':
       return map1((v) => {
@@ -2083,15 +2372,24 @@ function builtin(name: string, args: F[], fail: (msg: string) => never): F {
       });
     case 'ltrimstr':
     case 'rtrimstr':
+    case 'trimstr':
       return withArg((v, a) => {
-        if (typeof v !== 'string' || typeof a !== 'string') return v;
-        if (name === 'ltrimstr') return v.startsWith(a) ? v.slice(a.length) : v;
-        return a && v.endsWith(a) ? v.slice(0, v.length - a.length) : v;
+        const p = stringArg(a, name);
+        let s = stringArg(v, name);
+        if (name !== 'rtrimstr' && s.startsWith(p)) s = s.slice(p.length);
+        return p && name !== 'ltrimstr' && s.endsWith(p) ? s.slice(0, s.length - p.length) : s;
       });
     case 'split':
-      if (n === 1) return withArg((v, a) => stringArg(v, 'split').split(stringArg(a, 'split')));
+      if (n === 1)
+        return withArg((v, a) => {
+          const text = stringArg(v, 'split');
+          return text ? text.split(stringArg(a, 'split')) : [];
+        });
       want(2);
-      return (inp, env) => args[0](inp, env).flatMap((re) => args[1](inp, env).map((fl) => val(stringArg(inp.v, 'split').split(regex(re.v, fl.v)))));
+      return (inp, env) => combos(args, inp, env).map(([re, flags]) => val(splitBy(stringArg(inp.v, 'split'), regex(re, flags))));
+    case 'splits':
+      if (n !== 1) want(2);
+      return (inp, env) => combos(args, inp, env).flatMap(([re, flags]) => splitBy(stringArg(inp.v, 'splits'), regex(re, flags ?? null)).map(val));
     case 'join':
       return withArg((v, a) => {
         const sep = stringArg(a, 'join');
@@ -2100,12 +2398,61 @@ function builtin(name: string, args: F[], fail: (msg: string) => never): F {
           .join(sep);
       });
     case 'test':
-      if (n !== 1 && n !== 2) fail(`unknown function test/${n}`);
+      if (n !== 1) want(2);
       return (inp, env) => {
         const s = stringArg(inp.v, 'test');
-        const flags = n === 2 ? args[1](inp, env) : [val(null)];
-        return args[0](inp, env).flatMap((re) => flags.map((fl) => val(regex(re.v, fl.v).test(s))));
+        return combos(args, inp, env).map(([re, flags]) => {
+          const r = regex(re, flags ?? null);
+          return val(r.skipEmpty ? matchAll(s, r, true).length > 0 : r.test.test(s));
+        });
       };
+    case 'match':
+    case 'capture':
+    case 'scan':
+      if (n !== 1) want(2);
+      return (inp, env) => {
+        const s = stringArg(inp.v, name);
+        return combos(args, inp, env).flatMap(([re, flags]) => {
+          const r = regex(re, flags ?? null);
+          const found = matchAll(s, r, r.global || name === 'scan', name === 'match');
+          if (name === 'capture') return found.map((m) => val(namedGroups(m)));
+          if (name === 'scan') return found.map((m) => val(m.length > 1 ? m.slice(1).map((x) => x ?? null) : m[0]));
+          return matchObjects(s, found, r.names).map(val);
+        });
+      };
+    case 'sub':
+    case 'gsub':
+      if (n !== 2) want(3);
+      return (inp, env) => {
+        const s = stringArg(inp.v, name);
+        return combos([args[0], ...args.slice(2)], inp, env).flatMap(([re, flags]) => {
+          const r = regex(re, flags ?? null);
+          // One result for each output of the replacement: the first outputs make the first one, and so on.
+          const out: string[] = [];
+          let from = 0;
+          for (const m of matchAll(s, r, r.global || name === 'gsub')) {
+            const gap = s.slice(from, m.index);
+            args[1](val(namedGroups(m)), env).forEach((o, i) => {
+              out[i] = (out[i] ?? '') + gap + stringArg(o.v, name);
+            });
+            from = m.index + m[0].length;
+          }
+          return out.length ? out.map((x) => val(x + s.slice(from))) : [val(s)];
+        });
+      };
+    case 'explode':
+      return map1((v) => Array.from(stringArg(v, name), (c) => c.codePointAt(0) as number));
+    case 'implode':
+      return map1((v) =>
+        arr(v, name)
+          .map((x) => {
+            const c = typeName(x) === 'number' ? num(x) : -1;
+            return Number.isInteger(c) && c >= 0 && c <= 0x10ffff ? String.fromCodePoint(c >= 0xd800 && c < 0xe000 ? 0xfffd : c) : jqFail('implode needs an array of codepoints');
+          })
+          .join(''),
+      );
+    case 'utf8bytelength':
+      return map1((v) => new TextEncoder().encode(stringArg(v, name)).length);
     case 'contains':
       return withArg((v, a) => contains(v, a));
     case 'inside':
@@ -2121,9 +2468,13 @@ function builtin(name: string, args: F[], fail: (msg: string) => never): F {
           if (!pos.length) return val(null);
           return val(name === 'index' ? pos[0] : pos[pos.length - 1]);
         });
+    case 'in':
+      want(1);
+      return (inp, env) => args[0](inp, env).flatMap((o) => builtin('has', [() => [inp]], fail)(o, env));
     case 'to_entries':
       return map1((v) => {
-        if (!isContainer(v) || Array.isArray(v)) return jqFail(`${typeName(v)} has no entries`);
+        if (Array.isArray(v)) return v.map((value, key) => ({ key, value }));
+        if (!isContainer(v)) return jqFail(`${typeName(v)} has no entries`);
         return Object.keys(v).map((k) => ({ key: k, value: v[k] }));
       });
     case 'from_entries':
@@ -2142,20 +2493,18 @@ function builtin(name: string, args: F[], fail: (msg: string) => never): F {
       return (inp, env) => [val(delPaths(inp.v, pathsOf(args[0], inp, env)))];
     case 'delpaths':
       want(1);
-      return (inp, env) => args[0](inp, env).map((ps) => val(delPaths(inp.v, arr(ps.v, 'delpaths').map((p) => arr(p, 'delpaths') as (string | number)[]))));
+      return (inp, env) => args[0](inp, env).map((ps) => val(delPaths(inp.v, arr(ps.v, 'delpaths').map(pathArg))));
     case 'getpath':
       want(1);
       return (inp, env) =>
         args[0](inp, env).map((p) => {
-          try {
-            return val(getPath(inp.v, arr(p.v, 'getpath') as (string | number)[]));
-          } catch {
-            return val(null);
-          }
+          const keys = pathArg(p.v);
+          spend();
+          return { v: getPath(inp.v, keys), p: inp.p === undefined ? undefined : keys.reduce<PathLink>((up, k) => ({ up, k }), inp.p) };
         });
     case 'setpath':
       want(2);
-      return (inp, env) => args[1](inp, env).flatMap((x) => args[0](inp, env).map((p) => val(setPath(inp.v, arr(p.v, 'setpath') as (string | number)[], x.v))));
+      return (inp, env) => args[1](inp, env).flatMap((x) => args[0](inp, env).map((p) => val(setPath(inp.v, pathArg(p.v), x.v))));
     case 'with_entries':
       want(1);
       return (inp, env) => {
@@ -2189,19 +2538,14 @@ function builtin(name: string, args: F[], fail: (msg: string) => never): F {
       return (inp, env) => args[0]({ v: inp.v, p: null }, env).map((o) => (o.p === undefined ? jqFail('invalid path expression') : val(pathOf(o.p))));
     case 'recurse':
       if (n === 0) return descend;
-      want(1);
-      return (inp, env) => {
-        const out: Out[] = [];
-        const stack: Out[] = [inp];
-        while (stack.length) {
-          spend();
-          const x = stack.pop() as Out;
-          out.push(x);
+      if (n !== 1) want(2);
+      return gen((inp, env, emit) =>
+        walkOut(inp, (x, push) => {
+          emit(x);
           const next = args[0](x, env);
-          for (let i = next.length - 1; i >= 0; i--) stack.push(next[i]);
-        }
-        return out;
-      };
+          push(n === 1 ? next : next.filter((o) => args[1](o, env).some((c) => truthy(c.v))));
+        }),
+      );
     case 'input':
       want(0);
       return () => {
@@ -2212,21 +2556,164 @@ function builtin(name: string, args: F[], fail: (msg: string) => never): F {
       };
     case 'inputs':
       want(0);
-      return () => {
-        const out: Out[] = [];
+      return gen((_inp, _env, emit) => {
         for (;;) {
-          const n = activeExec.inputs?.next();
-          if (!n || n.done) return out;
+          const next = activeExec.inputs?.next();
+          if (!next || next.done) return;
           spend();
-          out.push(n.value);
+          emit(next.value);
         }
-      };
+      });
     case 'error':
       want(n === 0 ? 0 : 1);
       return (inp, env) => {
         throw new JqError(n === 0 ? inp.v : (args[0](inp, env)[0]?.v ?? null));
       };
+    case 'halt':
+      want(0);
+      return () => {
+        throw new HaltSignal();
+      };
+    case 'debug':
+    case 'stderr':
+      if (n > 1) want(1);
+      return (inp) => [inp];
+    case 'env':
+      return map1(() => ({}));
+    case 'input_filename':
+      return map1(() => null);
+    case 'input_line_number':
+      return map1(() => 0);
+    case 'have_literal_numbers':
+    case 'have_decnum':
+      return map1(() => true);
+    case 'format':
+      return withArg((v, f) => (typeof f === 'string' && FORMATS.has(f) ? formatValue(f, v) : jqFail(`${compactJson(f)} is not a valid format`)));
+    case 'abs':
+      return map1((v) => {
+        if (v instanceof RawNum) return v.src.startsWith('-') ? parseNumLiteral(v.src.slice(1)) : v;
+        return typeof v === 'number' ? Math.abs(v) : jqFail(`${typeName(v)} has no absolute value`);
+      });
+    case 'infinite':
+      return map1(() => Infinity);
+    case 'nan':
+      return map1(() => Number.NaN);
+    case 'isinfinite':
+    case 'isfinite':
+    case 'isnan':
+    case 'isnormal':
+      return map1((v) => {
+        if (typeName(v) !== 'number') return jqFail(`${typeName(v)} is not a number`);
+        const x = num(v);
+        if (name === 'isinfinite') return Math.abs(x) === Infinity;
+        if (name === 'isnan') return Number.isNaN(x);
+        return Number.isFinite(x) && (name === 'isfinite' || Math.abs(x) >= 2 ** -1022);
+      });
+    case 'flatten':
+      if (n > 1) want(1);
+      return (inp, env) =>
+        (n ? args[0](inp, env).map((o) => (typeName(o.v) === 'number' ? num(o.v) : jqFail('flatten needs a depth'))) : [Infinity]).map((depth) => {
+          if (depth < 0) return jqFail('flatten depth must not be negative');
+          const out: JVal[] = [];
+          const add = (v: JVal, left: number) => {
+            for (const x of Array.isArray(v) ? v : isObj(v) ? Object.values(v) : jqFail(`cannot iterate over ${typeName(v)}`)) {
+              if (Array.isArray(x) && left > 0) add(x, left - 1);
+              else out.push(x);
+            }
+          };
+          add(inp.v, depth);
+          return val(out);
+        });
+    case 'transpose':
+      return map1((v) => {
+        const rows = arr(v, name).map((r) => arr(r, name));
+        const width = rows.reduce((w, r) => Math.max(w, r.length), 0);
+        return Array.from({ length: width }, (_x, k) => rows.map((r) => r[k] ?? null));
+      });
+    case 'bsearch':
+      return withArg((v, x) => {
+        const xs = arr(v, name);
+        let lo = 0;
+        let hi = xs.length - 1;
+        while (lo <= hi) {
+          const mid = (lo + hi) >> 1;
+          const c = compareValues(xs[mid], x);
+          if (c === 0) return mid;
+          if (c < 0) lo = mid + 1;
+          else hi = mid - 1;
+        }
+        return -1 - lo;
+      });
+    case 'INDEX':
+      if (n !== 1) want(2);
+      return (inp, env) => {
+        const out: JObj = {};
+        run(n === 2 ? args[0] : iterate, inp, env, (row) => {
+          for (const k of args[n - 1](row, env)) setKey(out, typeof k.v === 'string' ? k.v : compactJson(k.v), row.v);
+        });
+        return [val(out)];
+      };
+    case 'tostream':
+      want(0);
+      return gen((inp, _env, emit) => {
+        const events = (v: JVal, path: JVal[]): void => {
+          const keys: (string | number)[] = Array.isArray(v) ? v.map((_x, k) => k) : isObj(v) ? Object.keys(v) : [];
+          if (!keys.length) return emit(val([path, v]));
+          for (const k of keys) events((v as JObj)[k], [...path, k]);
+          emit(val([[...path, keys[keys.length - 1]]]));
+        };
+        events(inp.v, []);
+      });
+    case 'fromstream':
+      want(1);
+      return gen((inp, env, emit) => {
+        let whole: JVal = null;
+        run(args[0], inp, env, (o) => {
+          const event = arr(o.v, name);
+          const path = pathArg(event[0]);
+          if (event.length > 1) whole = setPath(whole, path, event[1]);
+          if (path.length === (event.length > 1 ? 0 : 1)) {
+            const done = whole;
+            whole = null;
+            emit(val(done));
+          }
+        });
+      });
+    case 'now':
+      return map1(() => Date.now() / 1000);
+    case 'gmtime':
+    case 'localtime':
+      return map1((v) => {
+        if (typeName(v) !== 'number') return jqFail(`${name} needs a number`);
+        return breakDown(num(v), name === 'localtime') ?? jqFail('the time is out of range');
+      });
+    case 'mktime':
+      return map1((v) => toSeconds(timeArg(v, name)));
+    case 'strftime':
+    case 'strflocaltime':
+      return withArg((v, f) => {
+        const local = name === 'strflocaltime';
+        const format = typeof f === 'string' ? f : jqFail(`${name} needs a string format`);
+        const parts = typeName(v) === 'number' ? (breakDown(num(v), local) ?? jqFail('the time is out of range')) : timeArg(v, name);
+        return strftime(parts, format, local ? localZone(typeName(v) === 'number' ? num(v) : toSeconds(parts)) : undefined);
+      });
+    case 'strptime':
+      return withArg((v, f) => {
+        const text = stringArg(v, name);
+        const format = stringArg(f, name);
+        return strptime(text, format) ?? jqFail(`date "${text}" does not match format "${format}"`);
+      });
   }
+  const numeric = MATH.get(`${name}/${n}`);
+  if (numeric) {
+    const number = (v: JVal) => (typeName(v) === 'number' ? num(v) : jqFail(`${typeName(v)} is not a number`));
+    if (n === 0) return map1((v) => numeric(number(v)));
+    // The last argument varies slowest here, as for the functions jq has in C.
+    const reversed = [...args].reverse();
+    return (inp, env) => combos(reversed, inp, env).map((vs) => val(numeric(...vs.reverse().map(number))));
+  }
+  const lib = library(`${name}/${n}`);
+  if (lib) return gen((inp, env, emit) => callUser(lib, args, inp, env, emit));
   return fail(`unknown function ${name}/${n}`);
 }
 
@@ -2260,45 +2747,93 @@ function findIndices(haystack: JVal, needle: JVal): number[] {
   return jqFail(`${typeName(haystack)} cannot be searched with index`);
 }
 
-/** Strips free-spacing whitespace and # comments for the 'x' regex flag without touching escapes or character classes. */
-function stripExtendedRegex(src: string): string {
+const POSIX: Record<string, string> = {
+  alpha: '\\p{L}\\p{M}', digit: '\\p{Nd}', alnum: '\\p{L}\\p{M}\\p{Nd}', upper: '\\p{Lu}', lower: '\\p{Ll}', space: '\\s', blank: ' \\t',
+  punct: '\\p{P}\\p{S}', cntrl: '\\p{Cc}', xdigit: '0-9A-Fa-f', word: '\\p{L}\\p{M}\\p{Nd}_', print: '\\P{C}', graph: '\\p{L}\\p{M}\\p{N}\\p{P}\\p{S}',
+};
+
+/** The regular expression syntax of jq (Oniguruma) as JavaScript has it. `extended`: spaces and # comments do not count. */
+function translateRegex(src: string, extended: boolean): string {
   let out = '';
   let inClass = false;
   for (let i = 0; i < src.length; i++) {
     const c = src[i];
     if (c === '\\') {
-      const next = src[i + 1] ?? '';
-      out += next === '#' || /\s/.test(next) ? next : src.slice(i, i + 2);
-      i++;
+      const next = src[++i] ?? '';
+      if (next === 'A' && !inClass) out += '^';
+      else if (next === 'z' && !inClass) out += '$';
+      else if (next === 'Z' && !inClass) out += '(?=\\n?$)';
+      else if (next === 'h') out += inClass ? '0-9A-Fa-f' : '[0-9A-Fa-f]';
+      else if (next === '-' && inClass) out += '\\-';
+      // JavaScript refuses a backslash that is not needed.
+      else out += /[A-Za-z0-9^$\\.*+?()[\]{}|/]/.test(next) || !next ? `\\${next}` : next;
       continue;
     }
     if (inClass) {
+      const posix = c === '[' && /^\[:(\^?)(\w+):\]/.exec(src.slice(i, i + 12));
+      if (posix && !posix[1] && Object.prototype.hasOwnProperty.call(POSIX, posix[2])) {
+        out += POSIX[posix[2]];
+        i += posix[0].length - 1;
+        continue;
+      }
       if (c === ']') inClass = false;
-      out += c;
+      out += c === '[' ? '\\[' : c;
       continue;
     }
     if (c === '[') {
       inClass = true;
       out += c;
-    } else if (c === '#') {
+      if (src[i + 1] === '^') out += src[++i];
+      if (src[i + 1] === ']') out += `\\${src[++i]}`;
+    } else if (extended && c === '#') {
       while (i < src.length && src[i] !== '\n') i++;
-    } else if (!/\s/.test(c)) {
+    } else if (!extended || !/\s/.test(c)) {
       out += c;
     }
   }
   return out;
 }
 
-const regexCache = new Map<string, RegExp>();
+interface Regex {
+  /** Finds the first match. */
+  test: RegExp;
+  /** Finds every match. */
+  each: RegExp;
+  /** The same, with the places of the groups. */
+  placed: () => RegExp;
+  names: (string | null)[];
+  global: boolean;
+  skipEmpty: boolean;
+}
 
-function regex(re: JVal, flags: JVal): RegExp {
-  const src = stringArg(re, 'test');
-  const fl = flags === null ? '' : stringArg(flags, 'test');
+const regexCache = new Map<string, Regex>();
+
+/** `re`: the expression, or [expression, flags]. */
+function regex(re: JVal, flags: JVal): Regex {
+  if (Array.isArray(re)) return regex(re[0] ?? null, re[1] ?? null);
+  let src = typeof re === 'string' ? re : jqFail(`${compactJson(re)} cannot be matched, as it is not a string`);
+  let fl = flags === null ? '' : typeof flags === 'string' ? flags : jqFail(`${compactJson(flags)} is not a string`);
+  if (/[^gimnpslx]/.test(fl)) return jqFail(`${fl} is not a valid modifier string`);
   const key = `${fl}/${src}`;
   let r = regexCache.get(key);
   if (!r) {
+    const inline = /^\(\?([imx]+)\)/.exec(src);
+    if (inline) {
+      src = src.slice(inline[0].length);
+      fl += inline[1].replace('m', 'p'); // (?m) in this syntax: the dot matches a line break too
+    }
+    const js = `u${fl.includes('i') ? 'i' : ''}${fl.includes('p') ? 's' : ''}`;
     try {
-      r = new RegExp(fl.includes('x') ? stripExtendedRegex(src) : src, `u${fl.includes('i') ? 'i' : ''}${fl.includes('s') ? 's' : ''}`);
+      const text = translateRegex(src, fl.includes('x'));
+      let placed: RegExp | undefined;
+      r = {
+        test: new RegExp(text, js),
+        each: new RegExp(text, `${js}g`),
+        placed: () => (placed ??= new RegExp(text, `${js}gd`)),
+        names: groupNames(text),
+        global: fl.includes('g'),
+        skipEmpty: fl.includes('n'),
+      };
     } catch (e) {
       return jqFail(`the regular expression is not valid: ${(e as Error).message}`);
     }
@@ -2308,6 +2843,53 @@ function regex(re: JVal, flags: JVal): RegExp {
   return r;
 }
 
+function matchAll(s: string, r: Regex, global: boolean, places = false): (RegExpMatchArray & { index: number })[] {
+  const out: (RegExpMatchArray & { index: number })[] = [];
+  for (const m of s.matchAll(places ? r.placed() : r.each)) {
+    spend();
+    if (r.skipEmpty && !m[0]) continue;
+    out.push(m as RegExpMatchArray & { index: number });
+    if (!global) break;
+  }
+  return out;
+}
+
+function splitBy(s: string, r: Regex): string[] {
+  const out: string[] = [];
+  let from = 0;
+  for (const m of matchAll(s, r, true)) {
+    out.push(s.slice(from, m.index));
+    from = m.index + m[0].length;
+  }
+  return [...out, s.slice(from)];
+}
+
+/** The named groups of a match, as an object. */
+function namedGroups(m: RegExpMatchArray): JObj {
+  const out: JObj = {};
+  for (const k of Object.keys(m.groups ?? {})) setKey(out, k, m.groups?.[k] ?? null);
+  return out;
+}
+
+/** What `match` gives: offsets count characters, not UTF-16 units. */
+function matchObjects(s: string, found: RegExpMatchArray[], names: (string | null)[]): JVal[] {
+  const wide = /[\ud800-\udbff]/.test(s);
+  const chars = (from: number, to: number) => (wide ? Array.from(s.slice(from, to)).length : to - from);
+  const place = ([from, to]: [number, number]) => ({ offset: chars(0, from), length: chars(from, to), string: s.slice(from, to) });
+  return found.map((m) => {
+    const [whole, ...groups] = m.indices as [number, number][];
+    return {
+      ...place(whole),
+      captures: groups.map((g, k) => (g ? { ...place(g), name: names[k] } : { offset: -1, string: null, length: 0, name: names[k] })),
+    };
+  });
+}
+
+/** The name of each group of an expression, in order (null: it has none). */
+function groupNames(src: string): (string | null)[] {
+  return [...src.matchAll(/\\.|\[(?:\\.|[^\]\\])*\]|\((?:\?<([A-Za-z_]\w*)>|(?!\?))/g)].filter((m) => m[0][0] === '(').map((m) => m[1] ?? null);
+}
+
 export function compileJq(src: string, modules: Map<string, string | null> = new Map()): Program {
   const p = new JqParser(lex(src));
   p.ctx.modules = modules;
@@ -2315,34 +2897,45 @@ export function compileJq(src: string, modules: Map<string, string | null> = new
   if (p.ctx.needs.size) throw new NeedModules([...p.ctx.needs]);
   const body = p.pipe();
   if (!p.is('eof')) p.fail(`unexpected '${p.peek().v}'`);
-  const f: F = installs.length ? (inp, env) => body(inp, installs.reduce((e, ins) => ins(e), env)) : body;
-  const exec = (root: JVal, inputs: Iterator<Out> | null, limit: number) => withExec(limit, inputs, () => f({ v: root, p: null }, EMPTY_ENV));
-  const capped = (run: () => Out[]) => {
+  const start = (env: Env) => installs.reduce((e, ins) => ins(e), env);
+  const exec = (root: JVal, inputs: Iterator<Out> | null, limit: number, take: (o: Out) => boolean) =>
+    withExec(limit, inputs, () => {
+      try {
+        pull(body, { v: root, p: null }, start(EMPTY_ENV), take);
+      } catch (e) {
+        if (!(e instanceof HaltSignal)) throw e;
+      }
+    });
+  const all = (root: JVal, inputs: Iterator<Out> | null, limit: number) => {
+    const outs: Out[] = [];
     try {
-      return { outs: run(), capped: false };
+      exec(root, inputs, limit, (o) => outs.push(o) > 0);
     } catch (e) {
       if (e instanceof LimitError) return { outs: [], capped: true };
       throw e;
     }
+    return { outs, capped: false };
   };
   return {
     kind: 'jq',
     usesInputs: p.ctx.usesInputs,
     matches(record) {
+      let hit = false;
       try {
-        return exec(record, null, MAX_RECORD).some((o) => truthy(o.v));
+        exec(record, null, MAX_RECORD, (o) => !(hit = truthy(o.v)));
       } catch {
         return false;
       }
+      return hit;
     },
-    run: (root) => capped(() => exec(root, null, MAX_OUT)),
-    runWith: (root, inputs) => capped(() => exec(root, inputs[Symbol.iterator](), MAX_INPUTS_OUT)),
+    run: (root) => all(root, null, MAX_OUT),
+    runWith: (root, inputs) => all(root, inputs[Symbol.iterator](), MAX_INPUTS_OUT),
   };
 }
 
 /** A search that starts with `.` or `(.` (or one of these functions) is a jq filter. */
 const JQ_START =
-  /^(?:\.|\([\s(]*\.|(?:select|map|map_values|has|any|all|test|to_entries|from_entries|with_entries|paths|recurse|keys|length|type|index|rindex|indices|del|delpaths|getpath|setpath)\s*\(|(?:if|def|reduce|foreach|import|include|label)\s|try\s|\[\s*inputs\b|inputs?\s*\||@(?:text|json|csv|tsv|html|uri|sh|base64d?|base32d?)\b)/;
+  /^(?:\.|\([\s(]*\.|(?:select|map|map_values|has|any|all|test|to_entries|from_entries|with_entries|paths|recurse|keys|length|type|index|rindex|indices|del|delpaths|getpath|setpath|limit|first|last|nth|skip|walk|pick|sort_by|group_by|unique_by|min_by|max_by|isempty)\s*\(|(?:if|def|reduce|foreach|import|include|label)\s|try\s|\[\s*inputs\b|inputs?\s*\||@(?:text|json|csv|tsv|html|uri|sh|base64d?|base32d?)\b)/;
 
 /**
  * Reads the search text as a query when it looks like one: `$…` is JSONPath, `.…` is jq.

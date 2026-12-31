@@ -3,7 +3,7 @@ import { t } from '../shared/i18n';
 import { errorMessage } from '../shared/jsonText';
 import { childKey, getAt, isArr, type JVal } from './json';
 import { matchesPathValue, type DocModel, type Query } from './model';
-import { compactJson, pathOf, type Out, type Program } from './query';
+import { compactJson, placeOf, type Out, type Program } from './query';
 import { ListRows, ModelRows, type Rows } from './rows';
 
 /** A transform shows at most this many results. */
@@ -91,7 +91,7 @@ export function matchInputs(model: DocModel, program: Program): { records: numbe
     const run = runInputs(model, program);
     const loose: string[] = [];
     for (const o of run.outs) {
-      const path = o.p === undefined ? undefined : pathOf(o.p);
+      const path = placeOf(o);
       if (path === undefined || (model.isJsonl && !path.length)) {
         if (loose.length < 3) loose.push(compactJson(o.v).slice(0, 80));
       } else if (model.isJsonl) records.add(path[0] as number);
@@ -121,7 +121,8 @@ export function matchPlaces(root: JVal, q: Query): { tree: TreeMatches; notes: s
     const seen = new Set<string>();
     const loose: string[] = [];
     for (const o of run.outs) {
-      if (o.p !== undefined) seen.add(keyOf(pathOf(o.p)));
+      const place = placeOf(o);
+      if (place) seen.add(keyOf(place));
       else if (loose.length < 3) loose.push(compactJson(o.v).slice(0, 80));
     }
     const notes = run.capped ? [tooMany()] : [];

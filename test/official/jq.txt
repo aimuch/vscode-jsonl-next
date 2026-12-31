@@ -1,0 +1,626 @@
+# jq queries whose results are compared with the official jq (test/official/make.mjs writes jq.json).
+# A line "< JSON" is the input of the queries after it; every other line is one query.
+< null
+[1425599621.678|gmtime]
+1425599621.678|todate
+"10:20 5 Mar 2015"|strptime("%H:%M %d %b %Y")
+"aa"|[gsub("a";"1","2")]
+"abc"|[gsub("(?<x>[ab])";"[\(.x)]","-")]
+"ab"|[match("";"g")|.offset]
+"foo bar foo"|[match("foo (?<b>bar)?( x)?")]
+[limit(-1;1,2)]
+[skip(1;1,2,3)]
+[1,[2]]|getpath([1,0])
+[splits("a";null)]?
+"abA"|[splits("a";"i")]
+"test"|ltrimstr(1)
+[1,2]|have_literal_numbers
+"aXbX"|[scan("X")],[scan("([a-z])X")]
+[range(0;1;0.3)]
+[range(3;0;-1)]
+"x"|ascii
+65|[.]|implode
+[3,1]|bsearch(0),bsearch(5)
+[{"a":1,"b":[1,{"c":2}]}|tostream]
+$__loc__
+[1,[2,[3]]]|flatten(1)
+1e1000
+[1,2,3]|.[1:]=["a"]
+[1,2,3]|del(.[0:2])
+[1,2,3]|[path(.[1:])]
+[1,2,3]|.[:2][0]=9
+{"a":[1,2]}|pick(.a[1])
+[1,2]|IN([1,2],3)
+"a b"|@uri "x=\(.)"
+[nan]|sort|tojson
+"1 2"|tonumber
+[.[]?]
+"x"|error
+null|[splits("a")]
+[1,2,3]|nth(5)
+[limit(0;error("x"))]
+"2015-03-05T23:51:47Z"|strptime("%Y-%m-%dT%H:%M:%SZ")|.,mktime
+1425599507|strftime("%A, %B %d, %Y %j %U %e %I%p %s")
+"é"|@json,utf8bytelength
+[1,null]|toarray,(3|toarray)
+1|tojson|ascii_downcase
+["a",1]|join(",")
+[4,2]|add(.[]),any(.[];.>3),all(.[];.>3)
+{} | .a.b |= 3
+"abc"|.[1:2]
+getpath(["a"])?
+ltrimstr("x")
+[.,1]|until(false;error("done"))?
+[1,2]|combinations?
+[[1,2],[3]]|[combinations]
+[0,1]|[combinations(2)]
+input_line_number
+[-5]|map(abs)
+16|[log2,exp10?,pow(2;3),cbrt,significand,logb,trunc]
+[1.5,-1.5]|map(round,trunc,ceil,rint)
+"a"|test("A";"ix")
+{"a":1}|has("a"),(["a"]|inside(["abc"]))
+[1,2]|debug?
+@base32d "x"
+"NBSWY3DP"|@base32d
+splits("x")?
+[1,1,2]|unique_by(.)
+{"b":2,"a":1}|tojson,keys
+"a,b"|ascii_downcase|split(", *";null)
+env|type
+[1,2,3]|IN(2)
+[3]|contains([3.0])
+limit(1;error("x"))?
+first(empty)
+[first(range(10;0;-1))]
+isvalid(1)?
+"\u00e9"|explode
+now|type
+[1,[2]]|getpath(["a"])?
+tojson
+halt_error?
+getpath([1])?
+ltrimstr
+"abc" | sub("(?<x>b)"; "\(.x)\(.x)")
+"abab"|gsub("a";"b";"g")
+"aAa"|gsub("a";"x";"i")
+"abc"|gsub("";"-")
+"abc"|gsub("^";"-")
+"p1"|capture("(?<l>[a-z])(?<n>\\d)?(?<z>q)?")
+"ab"|[gsub("(?<x>.)"; if .x=="a" then "1","2" else "3" end)]
+"ab"|[gsub("(?<x>.)"; if .x=="a" then empty else "3" end)]
+[range(0,1;3,4;2)]
+[range(0,1;3,4)]
+" 1 "|tonumber
+"0x10"|tonumber
+"nan"|tonumber
+[nan<nan,nan==nan,nan>1]
+[infinite,-infinite,nan]
+have_decnum
+[1,2]|first(.[]|select(.>5))
+{"a":1}|getpath(["a","b"])
+[-1.5,2.5,-0.5]|map(round,rint,nearbyint)
+"x"|test(["X","i"])
+"aXbxc"|[match(["x","gi"])|.offset]
+"aXbxc"|[scan("x";"i")]
+[splits("a")]
+"a1b2"|[capture("(?<k>[a-z])(?<v>[0-9])";"g")]
+1425599507|localtime|type
+"abc"|sub("(?<x>z)";"q")
+1|strftime("%c | %x | %X | %D %T %R %r %C %y %G %V %u %w %Z %z %h %k %l %n%%")
+"Thu, 05 Mar 2015 23:51:47 +0000"|strptime("%a, %d %b %Y %H:%M:%S %z")
+"2015-03-05"|strptime("%Y-%m-%d")|mktime
+"x"|strptime("%Y")
+[2015,2,5]|mktime
+[2015,2,5,23,51,47.5,4,63]|todate,mktime
+"é漢😀x"|[match("x").offset],explode
+[1,[2],"a"]|implode?
+[1,2,3]|.[1:]|=map(.+1)
+[1,2,3]|.[1:]="x"
+[1,2,3]|del(.[1:],.[0])
+null|.[1:]=[1]
+[1,2,3,4]|del(.[1,2])
+[limit(5;range(0;infinite;2)|select(.>3))]
+[.[]?,1]|first
+[label $o|range(0;infinite)|if .>3 then ., break $o else . end]
+3|[while(.<20;.*2),until(.>20;.*2)]
+[1|limit(4;recurse(.+1))]
+[2|recurse(.*.;.<100)]
+[1,[2]]|flatten(-1)
+{"a":[1,{"b":2}]}|[tostream]|fromstream(.[])
+[1|truncate_stream([[0],1],[[1,0],2],[[1,0]],[[1]])]
+[{"id":1,"v":2},{"id":"x"}]|INDEX(.id)
+[1,2,3]|isempty(.[]),isempty(empty)
+[3,4]|nth(1;.[]),nth(0)
+[[1,2],[3]]|transpose
+"abab"|trimstr("ab"),ltrimstr("ab"),rtrimstr("ab")
+5|significand,logb,frexp,(.|ldexp(.;2)),(.|scalb(.;1))
+[{"a":1},{"b":[1,2]}]|walk(if type=="number" then .+1 else . end)
+[1,2]|.[]|=empty
+"abc"|ascii_downcase|@base32|.,@base32d
+[1,2]|debug("x")
+{"a":null}|add,(.a|abs?)
+"a"|error(null)?
+try error(null) catch .
+[1,2]|any(.>1),all(.>1)
+[4]|contains([4]),inside([4,5])
+"1,2"|split(",")|map(tonumber)
+[1,null,2]|map(values)
+[1,[1,2]]|getpath([1,1]),[paths],[paths(type=="number")]
+[3,1,2]|sort_by(-.),min_by(.),max_by(.),group_by(.%2)
+{} | .a += 1 | .b //= 2
+splits
+@json "v=\([1])"
+"\(1+1) x"
+[1,2]|join("-")
+"test"|ascii
+{"a":[{"b":1},{"b":2}]}|[.a[].b]|add/length
+[1,1]|unique,(map({(tostring):.})|add)
+{"a":1,"b":2}|with_entries(select(.value>1)),del(.a),to_entries
+"a\tb"|@tsv?
+[1,"a\"b",null]|@csv,@tsv,@sh
+"<&>"|@html
+1e3,1.0,100000000000000000000,0.1
+[1,2,3]|.[-1:],.[:-1]
+{"a":"x"}|"\(.a)y"|length
+ltrimstr("a")?
+[.]|tojson|fromjson
+"2015-03-05T23:51:47Z"|fromdate|todate
+"2015-03-05T23:51:47Z"|dateadd("seconds";10)?
+"10"|tonumber|sqrt|floor
+getpath(["a","b"])
+"a,b;c"|[splits("[,;]")]
+[1,2,3]|IN(.[];2),(2|IN(1,2))
+$ENV|type
+[1,2,3]|combinations(0)?
+"aXb"|sub("x";"y";"i"),ascii_upcase
+[3,2,1]|bsearch(2)
+[1,3,5]|bsearch(3),bsearch(4)
+now>0
+[10,2]|(.[0]%.[1]),(.[0]/.[1])
+5%-3,-5%3
+[.1,.2]|add
+"x"*0,"x"*3
+{"a":{"b":1}}*{"a":{"c":2}}
+[skip(2;range(5))],[limit(1;skip(1;range(5)))]
+"abc"|have_literal_numbers
+1|tostring,tojson,@text
+@uri "\("ü/ ?")"
+"%C3%BC"|@urid
+[1,2]|have_decnum
+pow(2;10),atan2(1;1),fmin(1;2),fmax(1;2),fmod(5;3),log10?
+[1,2]|getpath([5])
+{"a":1}|has("b"),(.b|not)
+[1,2,3,4]|.[1:3]|=[9]
+"ab"|ltrimstr("a")|rtrimstr("b")
+{"a":[1,2,3]}|to_entries|from_entries
+[["a",1]]|map({key:.[0],value:.[1]})|from_entries
+[1,2] - [2]
+strftime("%Y")?
+0|strftime("%A %B %j")
+1700000000.5|todate,gmtime
+[1,2]|limit(1;.[]),first,last
+reduce range(5) as $i (0;.+$i)
+[foreach range(5) as $i (0;.+$i;[$i,.])]
+[foreach range(3) as $i (0;.+$i)]
+input_filename
+$__prog_args?
+getpath([])
+ascii(65)?
+"a"|ascii_downcase|explode|implode
+[1,2]|toarray
+"a\nb"|[match("^b").offset]
+"a\nb"|test("a.b")
+"a\nb"|test("a.b";"s")
+"a\nb"|test("a.b";"p")
+"a\nb"|test("a$")
+"abc"|[match("a*";"g")|[.offset,.length]]
+"abc"|[match("b*";"gn")|[.offset,.length]]
+"a-b-"|[gsub("(?<x>[ab])"; if .x=="a" then "1","2" else "3" end)]
+"a-b-"|[gsub("a";empty)]
+"a-b"|[gsub("[ab]";"1","2")]
+"abc"|[splits("")]
+"abc"|split("";null)
+"a1b"|split("([0-9])";null)
+[pow(2,3;1,2)]
+{}|[setpath(["a"],["b"];1,2)]
+"xyz"|test("\\Ax\\w[[:alpha:]]\\z")
+"a-b"|test("a\\-b")
+"AB"|test("(?i)ab")
+[(1,error("x"),2)?]
+[(1,error("x"))//2]
+[label $o|(1,break $o)|.+1]
+"a"|test("a";"q")
+[nan,1,null]|sort,min,max,unique
+[-0]
+-0
+[1,2]|[nth(0,1;.[])]
+nth(-1;1)
+[[1,2],[3]]|tostream
+"ab"|[scan("(a)(b)")]
+"ab"|[scan("c")]
+[limit(1,2;1,2,3)]
+"x"|ltrimstr("x","y")
+[1,2,3]|.[1:][0]|=9
+[1,2,3,4]|[path(.[1:][0])]
+[1,2,3,4]|del(.[1:][0])
+[1,2]|to_entries
+{"a":1}|has(0)
+"abc"|has("a")
+[1,2,3]|[.[1,2]]
+[1,2]|.["a"]?
+[1,2,1]|.[[1]]
+1|frexp,modf,trunc
+"a,b"|[splits(",")]
+1,null|tojson
+"é"|@uri
+[3]|implode
+"1e2"|tonumber
+"-5"|tonumber
+".5"|tonumber
+"5."|tonumber
+"+5"|tonumber
+1 as $x|2 as $y|[$x,$y,$__loc__]
+try error catch .
+try error("\(1)") catch .
+error({"a":1})
+{"a":1}|error
+@text "a\(1)"
+[1,2]|min_by(-.)
+splits(1)
+[] | first, last, add, min
+[range(5)]|.[2:4]=[],.[2:4]|=[1,2,3]
+[1,2,3,4]|(.[1:3]|=map(.*2)),(.[-1:]+=["x"])
+tojson|fromjson
+[1,[2]]|tojson|fromjson
+"[1"|fromjson
+1|gmtime|todate
+"12"|tojson
+[limit(3;"a"|repeat(.+"b"))]
+getpath(["a"];1)?
+{"a":[1,2]}|[paths]|length
+{"a":{"b":2}}|[getpath(["a","b"],["a"])]
+{"a":{"b":2}}|path(getpath(["a","b"]))
+[1,2,3]|last(.[]),nth(1;.[]),first(.[])
+{"a":1,"b":null}|[.[]|values],(.b|=5),(.c+=1)
+[1,2,3]|.[]+=1
+{"a":[1,2,3]}|.a|=map(select(.!=2))
+[1,2,3,4,5]|(.[]|select(.%2==0))|=empty
+{"a":3}|.a as $x|[$x,.a]
+{"a":1}*{"a":null}
+"x" as [$a]|$a
+[[1,2]]|.[] as [$a,$b]|{a:$a,$b}
+"\(1;2)"
+[limit(3;range(0;5;0))]
+"10:20"|strptime("%H:%M")
+nth(5;range(3))
+skip(-1;1)
+[.[]?]|flatten
+{"a":[1,[2]]}|flatten
+"a"|flatten
+[1,[2]]|flatten("a")
+"true",false|toboolean
+"x"|toboolean
+"a"|format("text")
+[{"key":false},{"key":null},{"key":1},{"name":"n","value":2}]|from_entries
+[1,2]|with_entries(.value+=1)
+[1,2]|map_values(empty)
+[1,2]|.[1:]|path(.[0])
+{"a":1}|to_entries
+"abc"|.[1:]="x"
+[1,2,3]|getpath([{"start":1,"end":null}])
+"é"|@base64|@base64d
+[isempty(error("x"))?]
+[isempty(1,error("x"))]
+1|isnormal,isinfinite,isnan,isfinite
+5|drem(.;3),remainder(.;3),hypot(3;4),fma(2;3;4),fdim(5;3),copysign(1;-2),scalbln(.;2),nextafter(1;2)
+{"a":1}|in({"b":2})?
+"a"|in({"a":2})
+[{"id":1}]|JOIN({"1":"x"};.id|tostring)
+halt
+1,halt,2
+"x"|halt_error
+[1,2]|input_filename
+"ab"|test("(?<x>a)(?<x>b)")
+"aé"|@uri
+"x y"|@urid
+"%zz"|@urid
+[3,1]|sort_by(.,1)
+{"a":[{"b":2},{"b":1}]}|.a|=sort_by(.b)
+[recurse(if .<3 then .+1 else empty end;true)]
+1|[recurse(.+1;.<4)]
+[1,2]|until(length>3;.+[0])
+any
+[true,false]|any,all
+ltrimstr(1)
+[1,2]|first(empty)
+"\u0000"|tojson
+[splits("a";"b";"c")]
+"a,b, c"|[splits(", *")]
+1|ascii
+[1,[2]]|tostream|tojson
+fromstream(1|truncate_stream([[0],1],[[1,0],2],[[1,0]],[[1]]))
+"test"|[match("t";"g").offset]
+"2015"|strptime("%Y")
+1e10|todate
+"a"|strftime("%Y")
+[1]|strftime(1)
+-1|todate
+"abc"|.[-2:],.[:1]
+[1,2]|.[0.7]
+[1,2]|.[null:1]
+@sh "\(1,2)"
+[1,2]|IN(.[];1)
+{"a":1,"a":2}
+< {"a":[3,1,2],"s":"a,b","o":{"x":1,"k":null},"t":1790000000,"n":null,"f":1.5,"e":[],"u":"é漢😀","d":[{"g":1,"v":2},{"g":1,"v":3},{"g":2,"v":4}]}
+limit(2; .a[])
+first(.a[])|.t|todate
+.t|strftime("%Y-%m-%dT%H:%M")
+"2026-01-01T00:00:00Z"|fromdate
+.s|split(",")
+.s|gsub(",";"-")
+.s|sub("(?<x>a)";"[\(.x)]")
+.s|capture("(?<l>[a-z]),?")
+.a|sort
+.o|with_entries(.value|=tostring)
+walk(if type=="number" then .+1 else . end)
+[tostream]
+fromstream(tostream)
+[.[]|truncate_stream(1;tostream)]|length
+getpath(["o","x"])
+.a|@csv
+[range(0;5;2)]
+[limit(3;repeat(1))]
+[.f|while(.<9;.*2)]
+.f|until(.>9;.*2)
+.a|bsearch(2)
+[.s|splits(",")]
+.s|ltrimstr("a")
+.s|ascii_upcase
+.u|explode
+.u|explode|implode
+.u|length
+.u|utf8bytelength
+pick(.o.x)
+.n|abs
+.n|toarray
+"  x "|trim
+.a|del(.[0])
+.o|to_entries
+@sh "x\(.s)"
+.a|min
+[.a[]|IN(1,2)]
+.e|flatten
+[.e|paths]
+[leaf_paths]|length
+[[1,2],[3,4]]|transpose
+[[1,2],[3,4]]|[combinations]
+.a|index(1)
+.a|add?
+.d|group_by(.g)
+.d|unique_by(.g)
+.d|map(.v)|add/length
+.s|test("A";"i")
+[.s|match("[a-z]";"g").offset]
+.f|floor
+.f|round
+.f*3
+.t/7
+1e1000
+.u|@uri
+.u|@base64
+.u|@json
+.a|tojson|fromjson
+input_line_number
+.a|join("-")
+getpath(["zz","y"])
+.o|has("x")
+.a|contains([1])
+.a|inside([3,1,2,5])
+.s|ascii_downcase|@html
+splits("a")?
+.t|gmtime|mktime
+.t|dateadd("seconds";1)?
+"10:20"|strptime("%H:%M")|type
+.d|INDEX(.g)|keys
+[.d[]|select(.v>2)|.v]
+.a as [$x,$y]|[$y,$x]
+reduce .d[] as $i (0;.+$i.v)
+[foreach .d[] as $i (0;.+$i.v)]
+try error("x") catch .
+.d|limit(1;.[])
+[.a[]|tostring]
+.a|any
+.a|all
+ltrimstr(1)|type
+.f|tostring
+100000000000000000000
+0.1+0.2
+.n|not
+.a[1:]
+.a[-1]
+.a[1:]=[9]
+.d|map(.v)|@tsv
+$__loc__
+env|type
+.d|sort_by(-.v)
+.d|max_by(.v)
+.s|ascii
+splits
+halt
+getpath([])|type
+.u|.[0:1]
+.s|indices("b")
+.a|indices(1)
+.o|keys_unsorted
+.f|significand
+.f|logb
+now|type
+[.d[]|.v]|(min,max)
+.d|map({(.g|tostring):.v})|add
+.s*2
+.o*{"x":{"y":1}}
+.a-[1]
+{} // 1
+.n // "z"
+[.a[]?|numbers]
+.d[0]|to_entries|from_entries
+.s|ascii_downcase
+.t|localtime|type
+@base32 "\(.s)"
+have_decnum|type
+.a|have_literal_numbers
+limit(-1;1)
+.e|flatten(1)
+.e|flatten(-1)
+getpath(["a",0])
+delpaths([["a"],["d"]])|keys
+.f|tojson
+[splits("b";"g")]?
+.s|ltrimstr("a")|rtrimstr("b")
+.a|first,last
+.a|nth(1)
+[.d[]|.g]|unique|length
+.d|map(select(.g==1))|length
+add(.d[].v)
+.a|has(0)
+ascii(65)?
+.s|trimstr("a")
+.a|tojson
+.d|[.[]|.v]|sort|reverse
+< {"a":[1,"x",null,true],"s":"A-b_c","o":{},"t":0,"n":-3,"f":0.1,"e":[[1,[2]],3],"u":"","d":[]}
+limit(2; .a[])
+first(.a[])|.t|todate
+.t|strftime("%Y-%m-%dT%H:%M")
+"2026-01-01T00:00:00Z"|fromdate
+.s|split(",")
+.s|gsub(",";"-")
+.s|sub("(?<x>a)";"[\(.x)]")
+.s|capture("(?<l>[a-z]),?")
+.a|sort
+.o|with_entries(.value|=tostring)
+walk(if type=="number" then .+1 else . end)
+[tostream]
+fromstream(tostream)
+[.[]|truncate_stream(1;tostream)]|length
+getpath(["o","x"])
+.a|@csv
+[range(0;5;2)]
+[limit(3;repeat(1))]
+[.f|while(.<9;.*2)]
+.f|until(.>9;.*2)
+.a|bsearch(2)
+[.s|splits(",")]
+.s|ltrimstr("a")
+.s|ascii_upcase
+.u|explode
+.u|explode|implode
+.u|length
+.u|utf8bytelength
+pick(.o.x)
+.n|abs
+.n|toarray
+"  x "|trim
+.a|del(.[0])
+.o|to_entries
+@sh "x\(.s)"
+.a|min
+[.a[]|IN(1,2)]
+.e|flatten
+[.e|paths]
+[leaf_paths]|length
+[[1,2],[3,4]]|transpose
+[[1,2],[3,4]]|[combinations]
+.a|index(1)
+.a|add?
+.d|group_by(.g)
+.d|unique_by(.g)
+.d|map(.v)|add/length
+.s|test("A";"i")
+[.s|match("[a-z]";"g").offset]
+.f|floor
+.f|round
+.f*3
+.t/7
+1e1000
+.u|@uri
+.u|@base64
+.u|@json
+.a|tojson|fromjson
+input_line_number
+.a|join("-")
+getpath(["zz","y"])
+.o|has("x")
+.a|contains([1])
+.a|inside([3,1,2,5])
+.s|ascii_downcase|@html
+splits("a")?
+.t|gmtime|mktime
+.t|dateadd("seconds";1)?
+"10:20"|strptime("%H:%M")|type
+.d|INDEX(.g)|keys
+[.d[]|select(.v>2)|.v]
+.a as [$x,$y]|[$y,$x]
+reduce .d[] as $i (0;.+$i.v)
+[foreach .d[] as $i (0;.+$i.v)]
+try error("x") catch .
+.d|limit(1;.[])
+[.a[]|tostring]
+.a|any
+.a|all
+ltrimstr(1)|type
+.f|tostring
+100000000000000000000
+0.1+0.2
+.n|not
+.a[1:]
+.a[-1]
+.a[1:]=[9]
+.d|map(.v)|@tsv
+$__loc__
+env|type
+.d|sort_by(-.v)
+.d|max_by(.v)
+.s|ascii
+splits
+halt
+getpath([])|type
+.u|.[0:1]
+.s|indices("b")
+.a|indices(1)
+.o|keys_unsorted
+.f|significand
+.f|logb
+now|type
+[.d[]|.v]|(min,max)
+.d|map({(.g|tostring):.v})|add
+.s*2
+.o*{"x":{"y":1}}
+.a-[1]
+{} // 1
+.n // "z"
+[.a[]?|numbers]
+.d[0]|to_entries|from_entries
+.s|ascii_downcase
+.t|localtime|type
+@base32 "\(.s)"
+have_decnum|type
+.a|have_literal_numbers
+limit(-1;1)
+.e|flatten(1)
+.e|flatten(-1)
+getpath(["a",0])
+delpaths([["a"],["d"]])|keys
+.f|tojson
+[splits("b";"g")]?
+.s|ltrimstr("a")|rtrimstr("b")
+.a|first,last
+.a|nth(1)
+[.d[]|.g]|unique|length
+.d|map(select(.g==1))|length
+add(.d[].v)
+.a|has(0)
+ascii(65)?
+.s|trimstr("a")
+.a|tojson
+.d|[.[]|.v]|sort|reverse

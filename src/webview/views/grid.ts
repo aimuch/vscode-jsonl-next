@@ -1077,7 +1077,7 @@ export class GridView implements View {
           return;
         }
         if (c === OKEY) {
-          cells.push(`<div class="gc tk${pinCls}" role="gridcell" aria-colindex="${i + 1}" ${style} title="${esc(String(v))}">${esc(String(v))}</div>`);
+          cells.push(`<div class="gc tk${pinCls}" role="gridcell" aria-colindex="${i + 1}" ${style}>${esc(String(v))}</div>`);
           return;
         }
         const rel = this.cellPath(id, c);
@@ -1106,7 +1106,7 @@ export class GridView implements View {
         const cls = primClass(v) + (typeof v === 'number' || v instanceof RawNum ? ' right' : '') + pinCls;
         const canUnpack = typeof v === 'string' && v.length <= 262_144 && tryUnpackJsonString(v) !== undefined;
         const ubtn = canUnpack ? `<button class="pill unpack-btn" data-unpack="${esc(rel)}" title="${esc(t('Unpack JSON'))}">{…}</button>` : '';
-        cells.push(`<div class="gc ${cls}" role="gridcell" aria-colindex="${i + 1}" ${style} title="${esc(txt.slice(0, 1000))}"><span class="gc-t">${esc(shown)}</span>${ubtn}</div>`);
+        cells.push(`<div class="gc ${cls}" role="gridcell" aria-colindex="${i + 1}" ${style}><span class="gc-t">${esc(shown)}</span>${ubtn}</div>`);
       });
     }
     const cls = ['grow'];
@@ -1439,9 +1439,10 @@ export class GridView implements View {
   }
 
   private onHover(e: MouseEvent): void {
-    const cellEl = (e.target as HTMLElement).closest('.gc.ts, .gc.tn') as HTMLElement | null;
-    const tipFor = String(this.app.state.active);
-    if (!cellEl || cellEl.dataset.tip === tipFor) return;
+    const cellEl = (e.target as HTMLElement).closest('.gc') as HTMLElement | null;
+    if (!cellEl) return;
+    const tipFor = `${this.app.state.active}|${cellEl.clientWidth}`;
+    if (cellEl.dataset.tip === tipFor) return;
     cellEl.dataset.tip = tipFor;
     const rowEl = cellEl.closest('.grow') as HTMLElement | null;
     if (!rowEl) return;
@@ -1450,9 +1451,12 @@ export class GridView implements View {
     const col = idx >= 0 ? this.allCols()[idx] : undefined;
     if (!col || col === NUM) return;
     const v = this.cell(id, col);
-    if (v === undefined) return;
-    const tip = this.app.smartTooltip(id, v);
-    if (tip) cellEl.title = tip;
+    if (v === undefined || isContainer(v)) return;
+    // The text of the cell only when some of it is hidden; what a time or a number means in any case.
+    const box = cellEl.querySelector<HTMLElement>('.gc-t') ?? cellEl;
+    const text = plainText(v);
+    const cut = box.scrollWidth > box.clientWidth || text.length > (this.app.state.wrap ? CELL_CHARS_WRAP : CELL_CHARS);
+    cellEl.title = [cut ? text.slice(0, 1000) : '', this.app.smartTooltip(id, v) ?? ''].filter(Boolean).join('\n');
   }
 
   // ---------- cell editing ----------
