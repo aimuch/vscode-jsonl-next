@@ -2563,6 +2563,25 @@ await scenario('W65', 'Every text can be read (WCAG AA) in light, dark and high 
   }
 });
 
+await scenario('W66', 'SQL expressions in the grid; a cell has a tooltip only when some of its text is hidden', [], async ({ page, check }) => {
+  await open(page, 'events.jsonl');
+  await complete(page);
+  const long = 'a long text '.repeat(40).trim();
+  await page.fill('.toolbar .search input', `SELECT upper('ab') || '!' AS a, '${long}' AS b, CASE WHEN 1 < 2 THEN 'yes' END AS c FROM t LIMIT 1 OFFSET 1`);
+  await report(page, (x) => x.query.startsWith('SELECT upper') && x.stats.lines === 1);
+  await tabBtn(page, 'grid').click();
+  const cell = (k) => page.locator('.view.grid .grow .gc:not(.num)').nth(k);
+  const tip = async (k) => {
+    await cell(k).hover();
+    return cell(k).evaluate((el) => el.title);
+  };
+  check.eq('values', [await cell(0).innerText(), await cell(2).innerText()], ['AB!', 'yes']);
+  check.eq('a text that fits has no tooltip', [await tip(0), await tip(2)], ['', '']);
+  check.eq('a text that is cut has it all', await tip(1), long);
+  await page.fill('.toolbar .search input', 'SELECT level, COUNT(*) AS n FROM t GROUP BY level HAVING n > 0 ORDER BY p95(ms) DESC LIMIT 2');
+  await report(page, (x) => x.query.includes('HAVING') && x.stats.lines === 2);
+});
+
 await scenario('W61', 'Commit heatmap: large, old and empty histories, errors, Chinese, light, narrow', [], async ({ page, check, shot }) => {
   // 100,000 commits, the most the host sends.
   const big = history(100_000, 0.5);

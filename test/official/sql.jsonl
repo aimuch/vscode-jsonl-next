@@ -1,0 +1,10 @@
+{"id":1,"ts":"2026-01-05T10:15:30Z","level":"info","service":"auth","ms":12,"status":200,"user":{"name":"Ann"},"msg":"login ok","ok":true,"ratio":0.5,"big":9007199254740993}
+{"id":2,"ts":"2026-01-05T10:45:10Z","level":"error","service":"pay","ms":250,"status":500,"user":{"name":"Bob"},"msg":"card declined","ok":false,"ratio":0.25,"big":9007199254740992}
+{"id":3,"ts":"2026-01-05T11:05:00Z","level":"warn","service":"auth","ms":95,"status":429,"user":{"name":"Cid"},"msg":"Slow down","ok":true,"ratio":1.5,"big":9007199254740995}
+{"id":4,"ts":"2026-01-06T00:00:00Z","level":"info","service":"pay","ms":40,"status":200,"user":{"name":"Ann"},"msg":"50% off","ok":true,"ratio":2.25,"big":1}
+{"id":5,"ts":"2026-01-06T23:59:59Z","level":"error","service":"search","ms":1200,"status":503,"user":{"name":"Dee"},"msg":"time_out","ok":false,"ratio":-1.5,"big":2}
+{"id":6,"ts":"2026-02-01T08:30:00Z","level":"debug","service":"search","ms":0,"status":200,"user":{"name":"Eve"},"msg":"  padded  ","ok":true,"ratio":0,"big":3}
+{"id":7,"ts":"2026-02-14T12:00:00Z","level":"info","service":"auth","ms":33,"status":302,"user":{"name":"Bob"},"msg":"redirect","ok":true,"ratio":3.75,"big":4}
+{"id":8,"ts":"2026-03-31T18:20:05Z","level":"error","service":"pay","ms":250,"status":500,"user":{"name":"Ann"},"msg":"card expired","ok":false,"ratio":-0.125,"big":5}
+{"id":9,"ts":"2026-04-01T00:00:01Z","level":"warn","service":"auth","ms":null,"status":408,"user":{"name":"Fay"},"msg":null,"ok":true,"ratio":10,"big":6}
+{"id":10,"ts":"2026-12-31T23:00:00Z","level":"info","service":"search","ms":61,"status":200,"user":{"name":"Ann"},"msg":"héllo wörld","ok":true,"ratio":7.5,"big":7}

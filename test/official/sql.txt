@@ -1,0 +1,110 @@
+# SQL whose results are compared with SQLite over the records of sql.jsonl (test/official/make.mjs writes sql.json).
+# "ours ==> theirs": the same question where SQLite says it another way.
+SELECT * FROM t
+SELECT id, level FROM t WHERE ms > 50 ORDER BY id
+SELECT id FROM t WHERE ms BETWEEN 33 AND 250 ORDER BY id
+SELECT id FROM t WHERE ms NOT BETWEEN 33 AND 250 AND ms IS NOT NULL ORDER BY id
+SELECT id FROM t WHERE level IN ('info','warn') ORDER BY id
+SELECT id FROM t WHERE level NOT IN ('info','warn') ORDER BY id DESC
+SELECT id FROM t WHERE msg LIKE '%card%' ORDER BY id
+SELECT id FROM t WHERE msg LIKE 'S%' ORDER BY id
+SELECT id FROM t WHERE msg NOT LIKE '%o%' AND msg IS NOT NULL ORDER BY id
+SELECT id FROM t WHERE msg LIKE 'time_out'
+SELECT id FROM t WHERE NOT (level = 'info' OR status >= 500) ORDER BY id
+SELECT id FROM t WHERE level = 'info' OR status >= 500 AND ms > 300 ORDER BY id
+SELECT id FROM t WHERE 100 < ms ORDER BY id
+SELECT id FROM t WHERE ms * 2 > 200 ORDER BY id
+SELECT id FROM t WHERE ms > status ORDER BY id
+SELECT id FROM t WHERE lower(msg) = 'slow down'
+SELECT id FROM t WHERE length(msg) > 10 ORDER BY id
+SELECT id FROM t WHERE ms IS NULL
+SELECT id FROM t WHERE big = 9007199254740993
+SELECT id FROM t WHERE big > 9007199254740992 ORDER BY id
+SELECT id FROM t WHERE big IN (9007199254740995, 1) ORDER BY id
+SELECT id FROM t WHERE ratio < -0.5 OR ratio >= 7.5 ORDER BY id
+SELECT id FROM t WHERE ok = TRUE AND ms < 40 ORDER BY id
+SELECT id FROM t WHERE "user.name" = 'Ann' ORDER BY id
+SELECT id FROM t WHERE ts >= '2026-02-01' AND ts < '2026-04-01' ORDER BY id
+SELECT id FROM t WHERE CASE WHEN service = 'pay' THEN ms > 100 ELSE ms > 90 END ORDER BY id
+SELECT DISTINCT level FROM t ORDER BY level
+SELECT DISTINCT level, service FROM t ORDER BY level, service
+SELECT DISTINCT service FROM t ORDER BY service LIMIT 2 OFFSET 1
+SELECT COUNT(DISTINCT level), COUNT(level), COUNT(ms), COUNT(*) FROM t
+SELECT id FROM t ORDER BY id LIMIT 3
+SELECT id FROM t ORDER BY id LIMIT 3 OFFSET 4
+SELECT id FROM t ORDER BY id LIMIT 5 OFFSET 8
+SELECT id FROM t ORDER BY id LIMIT 0
+SELECT id FROM t ORDER BY id DESC LIMIT 100 OFFSET 7
+SELECT id, ms FROM t WHERE ms IS NOT NULL ORDER BY ms DESC, id
+SELECT id FROM t WHERE ms IS NOT NULL ORDER BY ms * -1, id
+SELECT level FROM t WHERE ms IS NOT NULL ORDER BY ms, id
+SELECT id, ms AS m FROM t WHERE ms IS NOT NULL ORDER BY m, 1
+SELECT id FROM t ORDER BY length(service), id
+SELECT id, ms * 2 AS d, ms + 1, ms - 1, -ms FROM t ORDER BY id
+SELECT id, ms - 1 - 1, 2 + 3 * 4, (2 + 3) * 4, 10 % 4, 7.5 / 2.5 FROM t ORDER BY id
+SELECT id, ratio * 4, ratio + 0.5, ms * 1.0 / status FROM t ORDER BY id
+SELECT id, ms / 0, ms % 0 FROM t ORDER BY id
+SELECT 1 + NULL, NULL * 2, 'a' || NULL FROM t LIMIT 1
+SELECT id, service || ':' || level FROM t ORDER BY id
+SELECT id, 'it''s' FROM t ORDER BY id LIMIT 1
+SELECT lower('ABC'), upper('abc'), length('héllo'), trim('  a b  '), ltrim('  a'), rtrim('a  ') FROM t LIMIT 1
+SELECT trim('xxaxx', 'x'), ltrim('xya', 'xy'), rtrim('ayx', 'xy') FROM t LIMIT 1
+SELECT substr('hello', 2, 3), substr('hello', 2), substr('hello', -3), substr('hello', -3, 2), substr('héllo', 1, 2) FROM t LIMIT 1
+SELECT replace('banana', 'an', 'x'), instr('banana', 'nan'), instr('banana', 'q'), instr('héé', 'é') FROM t LIMIT 1
+SELECT abs(-5), abs(2.5), round(2.567, 2), round(2.5), round(-2.5), round(1234.5), round(1.005, 2) FROM t LIMIT 1
+SELECT ceil(1.2), floor(-1.2), sqrt(16), power(2, 10), pow(2, 3), mod(7, 3) FROM t LIMIT 1
+SELECT ln(1), log(100), log10(1000) FROM t LIMIT 1
+SELECT coalesce(NULL, NULL, 3), ifnull(NULL, 'x'), nullif(1, 1), nullif(1, 2) FROM t LIMIT 1
+SELECT id, coalesce(ms, -1), ifnull(msg, 'none') FROM t ORDER BY id
+SELECT min(3, 1, 2), max(3, 1, 2), max('a', 'b') FROM t LIMIT 1
+SELECT greatest(3, 1, 2), least(3, 1, 2) FROM t LIMIT 1 ==> SELECT max(3, 1, 2), min(3, 1, 2) FROM t LIMIT 1
+SELECT id, CASE WHEN ms > 200 THEN 'slow' WHEN ms > 50 THEN 'ok' ELSE 'fast' END AS speed FROM t ORDER BY id
+SELECT id, CASE level WHEN 'error' THEN 1 WHEN 'warn' THEN 2 END FROM t ORDER BY id
+SELECT id, iif(status >= 500, 'bad', 'good') FROM t ORDER BY id
+SELECT cast('12' AS INTEGER), cast(12.9 AS INTEGER), cast(-12.9 AS INTEGER), cast('1.5' AS REAL), cast(12 AS TEXT), cast(status AS TEXT) || '!' FROM t ORDER BY id LIMIT 1
+SELECT id, date(ts), strftime('%Y-%m', ts), strftime('%H:%M', ts) FROM t ORDER BY id
+SELECT id, date_trunc('second', ts), date_trunc('minute', ts), date_trunc('hour', ts), date_trunc('day', ts) FROM t ORDER BY id ==> SELECT id, strftime('%Y-%m-%dT%H:%M:%SZ', ts), strftime('%Y-%m-%dT%H:%M:00Z', ts), strftime('%Y-%m-%dT%H:00:00Z', ts), strftime('%Y-%m-%dT00:00:00Z', ts) FROM t ORDER BY id
+SELECT id, date_trunc('month', ts), date_trunc('year', ts) FROM t ORDER BY id ==> SELECT id, strftime('%Y-%m-01T00:00:00Z', ts), strftime('%Y-01-01T00:00:00Z', ts) FROM t ORDER BY id
+SELECT id, date_trunc('week', ts) FROM t ORDER BY id ==> SELECT id, strftime('%Y-%m-%dT00:00:00Z', ts, 'weekday 0', '-6 days') FROM t ORDER BY id
+SELECT date_trunc('hour', ts) AS h, COUNT(*) FROM t GROUP BY 1 ORDER BY 1 ==> SELECT strftime('%Y-%m-%dT%H:00:00Z', ts), COUNT(*) FROM t GROUP BY 1 ORDER BY 1
+SELECT level, COUNT(*) FROM t GROUP BY level ORDER BY level
+SELECT level, COUNT(*) AS n FROM t GROUP BY level ORDER BY n DESC, level
+SELECT level, COUNT(*) AS n FROM t GROUP BY level HAVING n > 1 ORDER BY level
+SELECT level, COUNT(*) FROM t GROUP BY level HAVING COUNT(*) > 1 AND level != 'warn' ORDER BY level
+SELECT level FROM t GROUP BY level HAVING SUM(ms) > 100 ORDER BY SUM(ms) DESC
+SELECT service, level, COUNT(*), SUM(ms) FROM t WHERE ms IS NOT NULL GROUP BY service, level ORDER BY service, level
+SELECT upper(service) AS s, COUNT(*) FROM t GROUP BY upper(service) ORDER BY s
+SELECT upper(service) FROM t GROUP BY service ORDER BY service
+SELECT length(service) AS l, COUNT(*) FROM t GROUP BY l ORDER BY l
+SELECT status / 100 * 100, COUNT(*) FROM t GROUP BY 1 ORDER BY 1 ==> SELECT status / 100.0 * 100, COUNT(*) FROM t GROUP BY 1 ORDER BY 1
+SELECT status - status % 100 AS s, COUNT(*) FROM t GROUP BY s ORDER BY s
+SELECT "user.name", COUNT(*) FROM t GROUP BY "user.name" ORDER BY 2 DESC, 1
+SELECT "user.name" AS who, MAX(ms) FROM t WHERE ms IS NOT NULL GROUP BY who ORDER BY who
+SELECT SUM(ms), AVG(ms), MIN(ms), MAX(ms) FROM t
+SELECT MIN(msg), MAX(ts), MIN(level) FROM t WHERE msg IS NOT NULL
+SELECT AVG(ratio), SUM(ratio), MIN(ratio), MAX(ratio) FROM t
+SELECT SUM(ms) / COUNT(ms) AS a FROM t ==> SELECT SUM(ms) * 1.0 / COUNT(ms) FROM t
+SELECT SUM(ms * 2 + 1), MAX(ms) - MIN(ms) FROM t
+SELECT SUM(status >= 500), SUM(ok), AVG(ok) FROM t
+SELECT COUNT(DISTINCT service), SUM(DISTINCT ms), AVG(DISTINCT status) FROM t
+SELECT level, SUM(ms) FILTER (WHERE ms > 50) FROM t WHERE level IN ('error', 'info') GROUP BY level ORDER BY level
+SELECT COUNT(*) FILTER (WHERE status >= 500) AS bad, COUNT(*) FROM t
+SELECT service, COUNT(*) FILTER (WHERE level = 'error') * 100.0 / COUNT(*) AS pct FROM t GROUP BY service ORDER BY service
+SELECT COUNT(CASE WHEN status >= 500 THEN 1 END) FROM t
+SELECT COUNT(*), AVG(ms), MIN(ms) FROM t WHERE ms > 99999
+SELECT level, COUNT(*) FROM t WHERE ms > 99999 GROUP BY level
+SELECT MEDIAN(ms), PERCENTILE(ms, 95), PERCENTILE(ms, 0), PERCENTILE(ms, 100) FROM t
+SELECT p50(ms), p95(ms), p99(ms) FROM t ==> SELECT percentile(ms, 50), percentile(ms, 95), percentile(ms, 99) FROM t
+SELECT quantile(ms, 0.25) FROM t ==> SELECT percentile(ms, 25) FROM t
+SELECT service, median(ms) FROM t GROUP BY service ORDER BY service
+SELECT service, MAX(status) FROM t GROUP BY service ORDER BY MAX(status) DESC, service LIMIT 1 OFFSET 1
+SELECT DISTINCT COUNT(*) FROM t GROUP BY level ORDER BY 1
+SELECT level, COUNT(*) FROM t GROUP BY level ORDER BY COUNT(*) DESC, level LIMIT 2
+SELECT id AS "the id" FROM t WHERE id < 3 ORDER BY "the id" DESC
+SELECT id FROM t -- a comment
+SELECT t.id FROM t WHERE 0
+SELECT id FROM t WHERE absent = 1
+SELECT id FROM t WHERE ms >= status - 200 ORDER BY id
+SELECT id FROM t WHERE 300 >= ms ORDER BY id
+SELECT id FROM t WHERE ms = ms ORDER BY id LIMIT 3
+SELECT level, level, COUNT(*), COUNT(*) FROM t GROUP BY level ORDER BY level ==> SELECT level, level AS b, COUNT(*) AS c, COUNT(*) AS d FROM t GROUP BY level ORDER BY level

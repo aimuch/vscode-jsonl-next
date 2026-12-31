@@ -244,6 +244,10 @@ const QUERIES = [
   'SELECT COUNT(DISTINCT level) AS l, COUNT(DISTINCT id) AS i, COUNT(user.age) AS u FROM t',
   "SELECT user.name, COUNT(*) AS c FROM t WHERE level LIKE '%r%' OR mixed IS NULL GROUP BY user.name",
   'SELECT big, frac, loose FROM t WHERE big > 5 LIMIT 25',
+  "SELECT upper(level) AS l, ms * 2 + 1 AS d, CASE WHEN n > 50 THEN 'hi' ELSE mixed END AS c FROM t WHERE ms > n ORDER BY d DESC, n LIMIT 30 OFFSET 7",
+  'SELECT DISTINCT level, mixed FROM t',
+  'SELECT level, p95(ms) AS p, median(n) AS m, MIN(loose) AS a, MAX(level) AS b, SUM(ms > 50) AS s FROM t GROUP BY level HAVING COUNT(*) > 2 ORDER BY p DESC, level',
+  'SELECT n % 5 AS k, COUNT(*) FILTER (WHERE ms > 10) AS c FROM t WHERE n IS NOT NULL GROUP BY k ORDER BY k',
 ];
 
 test('random files: an analysis gives the same result with columns and without', () => {

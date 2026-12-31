@@ -26,7 +26,8 @@ interface FieldTest {
   text?: string;
 }
 
-export type Filter = FieldTest | { kind: 'and' | 'or'; left: Filter; right: Filter } | { kind: 'not'; of: Filter };
+/** `record`: a test that needs more than one field. */
+export type Filter = FieldTest | { kind: 'record' } | { kind: 'and' | 'or'; left: Filter; right: Filter } | { kind: 'not'; of: Filter };
 
 // ---------- the part of jq that only tests fields ----------
 
@@ -292,7 +293,8 @@ export function filterOfWhere(e: WhereExpr): Filter {
     case 'not':
       return { kind: 'not', of: filterOfWhere(e.expr) };
     default: {
-      const test: FieldTest = { kind: 'test', path: e.path, matches: (rec) => evalWhere(e, rec) };
+      if (e.kind === 'expr' && (e.paths.length !== 1 || !e.paths[0].length)) return { kind: 'record' };
+      const test: FieldTest = { kind: 'test', path: e.kind === 'expr' ? e.paths[0] : e.path, matches: (rec) => evalWhere(e, rec) };
       if (e.kind === 'cmp' && e.op !== 'LIKE' && typeof e.value === 'number') test.number = { op: e.op === '=' ? '==' : e.op, to: e.value };
       if (e.kind === 'cmp' && e.op === '=' && typeof e.value === 'string' && !/^(?:-?\d|true$|false$|\[|\{)/.test(e.value)) test.text = e.value;
       return test;
@@ -368,6 +370,10 @@ function markField(test: FieldTest, col: Column): Marker {
 
 /** Undefined: some field has no column, so nothing is known. */
 function marker(f: Filter, store: ColumnStore, partial: { is: boolean }): Marker | undefined {
+  if (f.kind === 'record') {
+    partial.is = true;
+    return undefined;
+  }
   if (f.kind === 'test') {
     const col = store.get(f.path);
     if (!col) partial.is = true;

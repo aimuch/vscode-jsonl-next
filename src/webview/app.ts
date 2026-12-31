@@ -3940,7 +3940,7 @@ ${closeX()}      </div>
                 const res = job.result();
                 const notes = [`SQL · ${t('{0} rows', res.rows.length.toLocaleString())}`];
                 if (res.capped) notes.push(t('Only the first {0} rows are kept', MAX_SQL_ROWS.toLocaleString()));
-                if (res.estimated) notes.push(t('COUNT(DISTINCT …) is estimated (about ±3%)'));
+                if (res.estimated) notes.push(t('Counts of different values and percentiles are estimated (about ±3%)'));
                 project(res.rows, notes);
               },
             },

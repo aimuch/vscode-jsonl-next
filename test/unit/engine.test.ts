@@ -69,7 +69,7 @@ test('columns hold the same values as the records', () => {
   }
 });
 
-const SQL = ["level = 'error'", 'n > 100 AND ms < 50', "level LIKE 'e%'", 'mixed IS NULL', 'mixed IS NOT NULL OR n < 5', "NOT (level = 'error')", "level IN ('warn','info')", 'mixed = 1', 'mixed != 1', "mixed = '1'", 'user.age >= 10 AND user.age <= 20', 'big > 5', "nothing = 'x'", 'ms = 0'];
+const SQL = ["level = 'error'", 'n > 100 AND ms < 50', "level LIKE 'e%'", 'mixed IS NULL', 'mixed IS NOT NULL OR n < 5', "NOT (level = 'error')", "level IN ('warn','info')", 'mixed = 1', 'mixed != 1', "mixed = '1'", 'user.age >= 10 AND user.age <= 20', 'big > 5', "nothing = 'x'", 'ms = 0', "upper(level) = 'ERROR'", 'n BETWEEN 5 AND 60', "mixed NOT LIKE '%1%'", '20 < ms', 'ms * 2 > n', "n % 3 = 0 AND length(level) = 4", "NOT (lower(level) IN ('warn','info') OR ms > n + 10)", 'CASE WHEN n > 10 THEN ms > 5 ELSE mixed IS NULL END', "level = error"];
 
 test('filters on columns give the same answer as filters on records', () => {
   let exact = 0;

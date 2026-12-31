@@ -300,7 +300,7 @@ const ZH: Record<string, string> = {
   'Reading the time of every line…': '正在读取每一行的时间…',
   '{0} rows': '{0} 行',
   'Only the first {0} rows are kept': '只保留前 {0} 行',
-  'COUNT(DISTINCT …) is estimated (about ±3%)': 'COUNT(DISTINCT …) 为估算值（误差约 ±3%）',
+  'Counts of different values and percentiles are estimated (about ±3%)': '不同值的数量和百分位为估算值（误差约 ±3%）',
   'Within 1% for groups with more than {0} numbers': '超过 {0} 个数值的分组，误差在 1% 以内',
   'The first {0} of {1} groups are shown.': '显示前 {0} 组，共 {1} 组。',
   'The first {0} of {1} problems are shown.': '显示前 {0} 个问题，共 {1} 个。',
