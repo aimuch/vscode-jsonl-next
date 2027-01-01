@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.5.0
 
 - **A calmer look**: five text sizes, three corner sizes, three control heights and one color for icons. Only what is on, a warning or an error stands out. Menus and floating controls are translucent, unless the system or a high contrast theme asks for less. Errors, warnings, links and line numbers have a contrast of at least 4.5:1 in the tested themes.
 - **Narrow views**: the toolbar takes one row at every width (it took up to three), with the other buttons in the menu at its end. A line shows a summary (time, level, source, message, then the other fields) instead of the same JSON keys in every line. `jsonlNext.jsonl.rowText` chooses.
